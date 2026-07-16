@@ -1,0 +1,1798 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mundial FIFA 2026 — Sistema de Gestión y Simulación</title>
+
+<!-- Tailwind (mismo stack que su proyecto) -->
+<script src="https://cdn.tailwindcss.com"></script>
+<!-- FontAwesome -->
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+<!-- Tipografías: Anton (marcador), Oswald (datos), Inter (texto) -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Oswald:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+<script>
+tailwind.config = {
+  theme: {
+    extend: {
+      colors: {
+        ink:      '#070B14',
+        surface:  '#0F1728',
+        surface2: '#131E36',
+        line:     '#25334F',
+        pitch:    '#16DB65',
+        magenta:  '#FF2D78',
+        orange:   '#FF7A18',
+        gold:     '#FFC53D',
+      },
+      fontFamily: {
+        display: ['Anton', 'sans-serif'],
+        data:    ['Oswald', 'sans-serif'],
+        sans:    ['Inter', 'sans-serif'],
+      }
+    }
+  }
+}
+</script>
+
+<style>
+  html { scroll-behavior: smooth; }
+  body { background:#070B14; }
+  ::selection { background: #FF2D78; color:#fff; }
+
+  /* Textura de líneas de cancha para el hero */
+  .pitch-lines{
+    background-image:
+      radial-gradient(circle at 50% 0%, rgba(22,219,101,.10), transparent 55%),
+      linear-gradient(90deg, transparent 0 49.6%, rgba(255,255,255,.05) 49.6% 50.4%, transparent 50.4% 100%);
+    background-size: 100% 100%, 100% 100%;
+  }
+  .pitch-lines::after{
+    content:""; position:absolute; left:50%; top:50%; width:230px; height:230px;
+    border:2px solid rgba(255,255,255,.06); border-radius:50%;
+    transform:translate(-50%,-50%); pointer-events:none;
+  }
+
+  /* Scrollbar del menú */
+  .scrollbar-none::-webkit-scrollbar{ display:none; }
+  .scrollbar-none{ -ms-overflow-style:none; scrollbar-width:none; }
+
+  .eyebrow{ font-family:'Oswald'; letter-spacing:.28em; text-transform:uppercase; }
+
+  /* Marcador tipo broadcast */
+  .score-badge{ font-family:'Oswald'; font-weight:700; font-variant-numeric:tabular-nums; }
+
+  /* Punto LIVE */
+  .live-dot{ width:8px;height:8px;border-radius:50%;background:#FF2D78;box-shadow:0 0 0 0 rgba(255,45,120,.7);animation:pulse 1.6s infinite;}
+  @keyframes pulse{ 0%{box-shadow:0 0 0 0 rgba(255,45,120,.6)} 70%{box-shadow:0 0 0 10px rgba(255,45,120,0)} 100%{box-shadow:0 0 0 0 rgba(255,45,120,0)} }
+
+  /* Fila que "parpadea" al recalcular */
+  @keyframes flashRow{ 0%{background:rgba(22,219,101,.22)} 100%{background:transparent} }
+  .flash{ animation:flashRow .9s ease-out; }
+
+  /* Toast */
+  #toast{ transition:transform .35s cubic-bezier(.2,.8,.2,1), opacity .35s; }
+
+  /* Conector visual del bracket */
+  .bracket-card{ position:relative; }
+  .bracket-card::before{
+    content:""; position:absolute; left:-14px; top:50%; width:14px; height:2px;
+    background:linear-gradient(90deg, transparent, #25334F); display:none;
+  }
+  @media(min-width:1024px){ .bracket-card.has-line::before{ display:block; } }
+
+  input[type=number]::-webkit-outer-spin-button,
+  input[type=number]::-webkit-inner-spin-button{ -webkit-appearance:none; margin:0; }
+  input[type=number]{ -moz-appearance:textfield; }
+
+  @media (prefers-reduced-motion: reduce){
+    *{ animation:none!important; transition:none!important; }
+    html{ scroll-behavior:auto; }
+  }
+  .glow-gold{ box-shadow: inset 0 0 0 1px rgba(255,197,61,.4), 0 0 24px -8px rgba(255,197,61,.5); }
+  .card{ background:linear-gradient(180deg,#0F1728, #0C1322); border:1px solid #1c273f; }
+  .tab-active{ color:#fff; }
+  .tab-active .tab-underline{ transform:scaleX(1); }
+</style>
+</head>
+
+<body class="font-sans text-slate-300 min-h-screen flex flex-col antialiased">
+
+<!-- ============ NAV ============ -->
+<nav class="sticky top-0 z-50 bg-ink/85 backdrop-blur border-b border-line/60">
+  <div class="max-w-7xl mx-auto px-4 flex items-center justify-between h-16 gap-4">
+    <a href="#inicio" class="flex items-center gap-2 shrink-0">
+      <span class="grid place-items-center w-9 h-9 rounded-lg bg-gradient-to-br from-magenta to-orange">
+        <i class="fa-solid fa-futbol text-white"></i>
+      </span>
+      <span class="leading-none">
+        <span class="block font-display text-lg tracking-wide text-white">FIFA 26</span>
+        <span class="block eyebrow text-[9px] text-slate-500 -mt-0.5">Gestión & Simulación</span>
+      </span>
+    </a>
+
+    <div class="hidden lg:flex items-center gap-1 text-sm overflow-x-auto whitespace-nowrap scrollbar-none">
+      <a href="#inicio"      class="px-3 py-2 rounded-md hover:bg-surface2 transition">Inicio</a>
+      <a href="#panel"       class="px-3 py-2 rounded-md hover:bg-surface2 transition text-pitch font-semibold">Panel</a>
+      <a href="#grupos"      class="px-3 py-2 rounded-md hover:bg-surface2 transition">Grupos</a>
+      <a href="#calendario"  class="px-3 py-2 rounded-md hover:bg-surface2 transition">Calendario</a>
+      <a href="#dieciseisavos" class="px-3 py-2 rounded-md hover:bg-surface2 transition">Dieciseisavos</a>
+      <a href="#octavos"     class="px-3 py-2 rounded-md hover:bg-surface2 transition">Octavos</a>
+      <a href="#cuartos"     class="px-3 py-2 rounded-md hover:bg-surface2 transition">Cuartos</a>
+      <a href="#semifinales" class="px-3 py-2 rounded-md hover:bg-surface2 transition">Semifinales</a>
+      <a href="#estadios"    class="px-3 py-2 rounded-md hover:bg-surface2 transition">Estadios</a>
+      <a href="#boletos"     class="px-3 py-2 rounded-md hover:bg-surface2 transition">Boletos</a>
+      <a href="#selecciones" class="px-3 py-2 rounded-md hover:bg-surface2 transition">Selecciones</a>
+      <a href="#admin"       class="px-3 py-2 rounded-md hover:bg-surface2 transition">Admin</a>
+      <a href="#acerca"      class="px-3 py-2 rounded-md hover:bg-surface2 transition">Acerca</a>
+    </div>
+
+    <a href="#panel" id="syncBadge" class="shrink-0 flex items-center gap-2 bg-white/5 hover:bg-white/10 border border-line px-3 py-1.5 rounded-lg text-xs eyebrow">
+      <span class="live-dot"></span> En vivo
+    </a>
+  </div>
+</nav>
+
+<main class="flex-grow">
+
+<!-- ============ 1. INICIO / HERO ============ -->
+<section id="inicio" class="relative overflow-hidden">
+  <div class="pitch-lines absolute inset-0"></div>
+  <div class="absolute inset-0 bg-gradient-to-b from-ink/40 via-ink/70 to-ink"></div>
+
+  <div class="relative max-w-7xl mx-auto px-4 pt-16 pb-14">
+    <div class="flex items-center gap-3 mb-6">
+      <span class="eyebrow text-[11px] text-magenta">Canadá · México · Estados Unidos</span>
+      <span class="h-px flex-1 bg-line/70"></span>
+      <span class="eyebrow text-[11px] text-slate-500">Edición 23 · 48 selecciones</span>
+    </div>
+
+    <h1 class="font-display text-5xl md:text-7xl lg:text-8xl leading-[0.9] text-white uppercase">
+      Copa Mundial<br>
+      <span class="text-transparent bg-clip-text bg-gradient-to-r from-pitch via-gold to-orange">FIFA 2026</span>
+    </h1>
+    <p class="mt-5 max-w-xl text-slate-400 text-lg">
+      Plataforma de gestión y simulación. Carga los resultados de la fase de grupos y observa
+      cómo se recalculan las tablas y se generan los dieciseisavos de final en tiempo real.
+    </p>
+
+    <div class="mt-8 flex flex-wrap gap-3">
+      <a href="#panel" class="inline-flex items-center gap-2 bg-gradient-to-r from-magenta to-orange text-white font-semibold px-5 py-3 rounded-xl hover:brightness-110 transition">
+        <i class="fa-solid fa-sliders"></i> Abrir panel de resultados
+      </a>
+      <a href="#grupos" class="inline-flex items-center gap-2 bg-white/5 border border-line text-white px-5 py-3 rounded-xl hover:bg-white/10 transition">
+        <i class="fa-solid fa-table-cells-large"></i> Ver los 12 grupos
+      </a>
+    </div>
+
+    <!-- Indicadores -->
+    <div class="mt-12 grid grid-cols-2 md:grid-cols-4 gap-3" id="homeStats"></div>
+
+    <!-- Video -->
+    <div class="mt-10 grid lg:grid-cols-3 gap-6 items-stretch">
+      <div class="lg:col-span-2 rounded-2xl overflow-hidden border border-line card">
+        <div class="aspect-video w-full">
+          <iframe class="w-full h-full" src="https://www.youtube.com/embed/Cky9fqD-7Zo"
+            title="Mundial 2026" frameborder="0"
+            allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
+        </div>
+      </div>
+      <div class="card rounded-2xl p-6 flex flex-col justify-between">
+        <div>
+          <span class="eyebrow text-[11px] text-gold">Fase actual</span>
+          <p class="font-display text-3xl text-white mt-1 uppercase">Semifinales</p>
+          <p class="text-sm text-slate-400 mt-2">La simulación corre grupos → dieciseisavos → octavos → cuartos → semifinales, todo encadenado.</p>
+        </div>
+        <div class="mt-6 space-y-2 text-sm">
+          <div class="flex items-center justify-between border-t border-line/60 pt-2">
+            <span class="text-slate-500">Sedes</span><span class="text-white font-data">3 países · 16 estadios</span>
+          </div>
+          <div class="flex items-center justify-between">
+            <span class="text-slate-500">Partidos simulados</span><span class="text-white font-data">72+16+8+4+2</span>
+          </div>
+          <div class="flex items-center justify-between">
+            <span class="text-slate-500">Semifinales</span><span class="text-white font-data">14 y 15 de julio</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 3. PANEL DE RESULTADOS (módulo estrella) ============ -->
+<section id="panel" class="max-w-7xl mx-auto px-4 py-16">
+  <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
+    <div>
+      <span class="eyebrow text-[11px] text-pitch flex items-center gap-2"><span class="live-dot"></span> Módulo administrador</span>
+      <h2 class="font-display text-4xl md:text-5xl text-white uppercase mt-2">Carga de resultados</h2>
+      <p class="text-slate-400 mt-2 max-w-2xl">
+        Edita cualquier marcador de la fase de grupos. La tabla del grupo, los mejores terceros
+        y el cuadro de dieciseisavos se recalculan al instante.
+      </p>
+    </div>
+    <div class="flex gap-2">
+      <button id="btnRandom" class="bg-white/5 border border-line hover:bg-white/10 px-4 py-2.5 rounded-lg text-sm flex items-center gap-2">
+        <i class="fa-solid fa-dice"></i> Simular aleatorio
+      </button>
+      <button id="btnReset" class="bg-white/5 border border-line hover:bg-white/10 px-4 py-2.5 rounded-lg text-sm flex items-center gap-2">
+        <i class="fa-solid fa-rotate-left"></i> Restablecer
+      </button>
+    </div>
+  </div>
+
+  <!-- Pestañas -->
+  <div class="flex gap-2 mb-5">
+    <button id="tabGroups" class="panel-tab bg-surface2 border border-line px-4 py-2 rounded-lg text-sm font-data text-white">
+      <i class="fa-solid fa-table-cells-large mr-1"></i> Fase de grupos
+    </button>
+    <button id="tabR32" class="panel-tab bg-white/[.03] border border-line px-4 py-2 rounded-lg text-sm font-data text-slate-400">
+      <i class="fa-solid fa-diagram-project mr-1"></i> Dieciseisavos
+    </button>
+    <button id="tabR16" class="panel-tab bg-white/[.03] border border-line px-4 py-2 rounded-lg text-sm font-data text-slate-400">
+      <i class="fa-solid fa-trophy mr-1"></i> Octavos
+    </button>
+    <button id="tabR8" class="panel-tab bg-white/[.03] border border-line px-4 py-2 rounded-lg text-sm font-data text-slate-400">
+      <i class="fa-solid fa-medal mr-1"></i> Cuartos
+    </button>
+    <button id="tabSF" class="panel-tab bg-white/[.03] border border-line px-4 py-2 rounded-lg text-sm font-data text-slate-400">
+      <i class="fa-solid fa-star mr-1"></i> Semifinales
+    </button>
+  </div>
+
+  <!-- Vista GRUPOS -->
+  <div id="viewGroups" class="grid lg:grid-cols-2 gap-6">
+    <div class="card rounded-2xl p-5">
+      <div class="flex items-center justify-between mb-4">
+        <label class="text-sm text-slate-400">Grupo a editar</label>
+        <select id="groupSelect" class="bg-surface2 border border-line text-white rounded-lg px-3 py-2 text-sm font-data focus:outline-none focus:ring-2 focus:ring-pitch"></select>
+      </div>
+      <div id="matchEditor" class="space-y-3"></div>
+      <p class="text-xs text-slate-500 mt-4 flex items-center gap-2">
+        <i class="fa-solid fa-circle-info"></i> Cada selección juega 3 partidos (todos contra todos).
+      </p>
+    </div>
+    <div class="card rounded-2xl overflow-hidden">
+      <div class="px-5 py-3 border-b border-line flex items-center justify-between">
+        <span class="font-data text-white" id="liveTableTitle">Tabla en vivo</span>
+        <span class="eyebrow text-[10px] text-slate-500">PT = puntos</span>
+      </div>
+      <div id="liveTable"></div>
+    </div>
+  </div>
+
+  <!-- Vista DIECISEISAVOS -->
+  <div id="viewR32" class="hidden grid lg:grid-cols-2 gap-6">
+    <div class="card rounded-2xl p-5">
+      <div class="flex items-center justify-between mb-4">
+        <span class="text-sm text-slate-400">Marcadores de dieciseisavos</span>
+        <span class="eyebrow text-[10px] text-slate-500">Empate → penales</span>
+      </div>
+      <div id="r32Editor" class="space-y-2 max-h-[520px] overflow-y-auto pr-1"></div>
+    </div>
+    <div class="card rounded-2xl overflow-hidden">
+      <div class="px-5 py-3 border-b border-line flex items-center gap-2">
+        <i class="fa-solid fa-trophy text-gold"></i><span class="font-data text-white">Clasificados a octavos</span>
+      </div>
+      <div id="qualifiedList" class="p-4 grid grid-cols-2 gap-2"></div>
+    </div>
+  </div>
+
+  <!-- Vista OCTAVOS -->
+  <div id="viewR16" class="hidden grid lg:grid-cols-2 gap-6">
+    <div class="card rounded-2xl p-5">
+      <div class="flex items-center justify-between mb-4">
+        <span class="text-sm text-slate-400">Marcadores de octavos</span>
+        <span class="eyebrow text-[10px] text-slate-500">Empate → penales</span>
+      </div>
+      <div id="r16Editor" class="space-y-2"></div>
+      <p class="text-xs text-slate-500 mt-4 flex items-center gap-2">
+        <i class="fa-solid fa-circle-info"></i> Los cruces salen de los 16 ganadores de dieciseisavos.
+      </p>
+    </div>
+    <div class="card rounded-2xl overflow-hidden">
+      <div class="px-5 py-3 border-b border-line flex items-center gap-2">
+        <i class="fa-solid fa-medal text-gold"></i><span class="font-data text-white">Clasificados a cuartos de final</span>
+      </div>
+      <div id="cuartosList" class="p-4 grid grid-cols-2 gap-2"></div>
+    </div>
+  </div>
+
+  <!-- Vista CUARTOS -->
+  <div id="viewR8" class="hidden grid lg:grid-cols-2 gap-6">
+    <div class="card rounded-2xl p-5">
+      <div class="flex items-center justify-between mb-4">
+        <span class="text-sm text-slate-400">Marcadores de cuartos</span>
+        <span class="eyebrow text-[10px] text-slate-500">Empate → penales</span>
+      </div>
+      <div id="r8Editor" class="space-y-2"></div>
+      <p class="text-xs text-slate-500 mt-4 flex items-center gap-2">
+        <i class="fa-solid fa-circle-info"></i> Los cruces salen de los 8 ganadores de octavos.
+      </p>
+    </div>
+    <div class="card rounded-2xl overflow-hidden">
+      <div class="px-5 py-3 border-b border-line flex items-center gap-2">
+        <i class="fa-solid fa-star text-gold"></i><span class="font-data text-white">Clasificados a semifinales</span>
+      </div>
+      <div id="semisList" class="p-4 grid grid-cols-2 gap-2"></div>
+    </div>
+  </div>
+
+  <!-- Vista SEMIFINALES -->
+  <div id="viewSF" class="hidden grid lg:grid-cols-2 gap-6">
+    <div class="card rounded-2xl p-5">
+      <div class="flex items-center justify-between mb-4">
+        <span class="text-sm text-slate-400">Marcadores de semifinales</span>
+        <span class="eyebrow text-[10px] text-slate-500">Empate → penales</span>
+      </div>
+      <div id="sfEditor" class="space-y-2"></div>
+      <p class="text-xs text-slate-500 mt-4 flex items-center gap-2">
+        <i class="fa-solid fa-circle-info"></i> Los cruces salen de los 4 ganadores de cuartos.
+      </p>
+    </div>
+    <div class="card rounded-2xl overflow-hidden">
+      <div class="px-5 py-3 border-b border-line flex items-center gap-2">
+        <i class="fa-solid fa-trophy text-gold"></i><span class="font-data text-white">Finalistas</span>
+      </div>
+      <div id="finalistasList" class="p-4 grid grid-cols-2 gap-2"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 2. GRUPOS ============ -->
+<section id="grupos" class="max-w-7xl mx-auto px-4 py-16 border-t border-line/40">
+  <div class="mb-8">
+    <span class="eyebrow text-[11px] text-orange">Fase de grupos</span>
+    <h2 class="font-display text-4xl md:text-5xl text-white uppercase mt-2">Los 12 grupos</h2>
+    <p class="text-slate-400 mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+      <span><span class="inline-block w-3 h-3 rounded-sm bg-pitch align-middle mr-1"></span> 1º y 2º clasifican</span>
+      <span><span class="inline-block w-3 h-3 rounded-sm bg-gold align-middle mr-1"></span> Mejor tercero clasifica</span>
+      <span><span class="inline-block w-3 h-3 rounded-sm bg-slate-600 align-middle mr-1"></span> Eliminado</span>
+    </p>
+  </div>
+  <div id="groupsGrid" class="grid md:grid-cols-2 xl:grid-cols-3 gap-5"></div>
+</section>
+
+<!-- ============ 5. CALENDARIO ============ -->
+<section id="calendario" class="max-w-7xl mx-auto px-4 py-16 border-t border-line/40">
+  <div class="mb-8">
+    <span class="eyebrow text-[11px] text-orange">Fechas oficiales</span>
+    <h2 class="font-display text-4xl md:text-5xl text-white uppercase mt-2">Calendario</h2>
+    <p class="text-slate-400 mt-2 max-w-2xl">
+      Del 11 de junio al 15 de julio de 2026: grupos, dieciseisavos, octavos, cuartos y semifinales. Todos los partidos por día, con marcador en vivo:
+      si simulas resultados en el panel, el calendario se actualiza.
+    </p>
+  </div>
+  <div id="calendar" class="grid md:grid-cols-2 xl:grid-cols-3 gap-4 items-start"></div>
+</section>
+
+<!-- ============ 4. DIECISEISAVOS ============ -->
+<section id="dieciseisavos" class="max-w-7xl mx-auto px-4 py-16 border-t border-line/40">
+  <div class="mb-8">
+    <span class="eyebrow text-[11px] text-pitch">Generado automáticamente</span>
+    <h2 class="font-display text-4xl md:text-5xl text-white uppercase mt-2">Dieciseisavos de final</h2>
+    <p class="text-slate-400 mt-2 max-w-2xl">
+      16 partidos armados a partir de la clasificación de grupos: 12 ganadores, 12 subcampeones y
+      los 8 mejores terceros. Cambia un resultado en el panel y este cuadro se actualiza solo.
+    </p>
+  </div>
+  <div id="bracket" class="grid md:grid-cols-2 xl:grid-cols-4 gap-4"></div>
+
+  <div class="mt-8 card rounded-2xl p-5">
+    <div class="flex items-center gap-2 mb-3">
+      <i class="fa-solid fa-ranking-star text-gold"></i>
+      <span class="font-data text-white">Ranking de mejores terceros</span>
+    </div>
+    <div id="thirdsTable" class="overflow-x-auto"></div>
+  </div>
+</section>
+
+<!-- ============ 8. OCTAVOS DE FINAL (FASE FINAL) ============ -->
+<section id="octavos" class="max-w-7xl mx-auto px-4 py-16 border-t border-line/40">
+  <div class="mb-8">
+    <span class="eyebrow text-[11px] text-gold">Fase final · generado automáticamente</span>
+    <h2 class="font-display text-4xl md:text-5xl text-white uppercase mt-2">Octavos de final</h2>
+    <p class="text-slate-400 mt-2 max-w-2xl">
+      8 partidos entre los 16 ganadores de dieciseisavos, del 4 al 7 de julio de 2026.
+      Cambia cualquier marcador en el panel (grupos o dieciseisavos) y este cuadro se rearma solo.
+    </p>
+  </div>
+
+  <div id="r16Bracket" class="grid md:grid-cols-2 xl:grid-cols-4 gap-4"></div>
+
+  <div class="mt-8 card rounded-2xl p-5">
+    <div class="flex items-center gap-2 mb-4">
+      <i class="fa-solid fa-medal text-gold"></i>
+      <span class="font-data text-white">Los 8 clasificados a cuartos de final</span>
+    </div>
+    <div id="cuartosGrid" class="grid grid-cols-2 md:grid-cols-4 gap-3"></div>
+  </div>
+</section>
+
+<!-- ============ 8b. CUARTOS DE FINAL ============ -->
+<section id="cuartos" class="max-w-7xl mx-auto px-4 py-16 border-t border-line/40">
+  <div class="mb-8">
+    <span class="eyebrow text-[11px] text-gold">Fase final · generado automáticamente</span>
+    <h2 class="font-display text-4xl md:text-5xl text-white uppercase mt-2">Cuartos de final</h2>
+    <p class="text-slate-400 mt-2 max-w-2xl">
+      4 partidos entre los 8 ganadores de octavos, del 9 al 11 de julio de 2026.
+      Se rearman solos si cambias cualquier resultado previo.
+    </p>
+  </div>
+
+  <div id="r8Bracket" class="grid md:grid-cols-2 xl:grid-cols-4 gap-4"></div>
+
+  <div class="mt-8 card rounded-2xl p-5">
+    <div class="flex items-center gap-2 mb-4">
+      <i class="fa-solid fa-star text-gold"></i>
+      <span class="font-data text-white">Los 4 clasificados a semifinales</span>
+    </div>
+    <div id="semisGrid" class="grid grid-cols-2 md:grid-cols-4 gap-3"></div>
+  </div>
+</section>
+
+<!-- ============ 8c. SEMIFINALES ============ -->
+<section id="semifinales" class="max-w-7xl mx-auto px-4 py-16 border-t border-line/40">
+  <div class="mb-8">
+    <span class="eyebrow text-[11px] text-gold">Fase final · generado automáticamente</span>
+    <h2 class="font-display text-4xl md:text-5xl text-white uppercase mt-2">Semifinales</h2>
+    <p class="text-slate-400 mt-2 max-w-2xl">
+      2 partidos entre los 4 ganadores de cuartos, el 14 y 15 de julio de 2026.
+      En modo real, la segunda semifinal aún está en disputa; al simular, ambas se resuelven.
+    </p>
+  </div>
+
+  <div id="sfBracket" class="grid md:grid-cols-2 gap-4"></div>
+
+  <div class="mt-8 card rounded-2xl p-5">
+    <div class="flex items-center gap-2 mb-4">
+      <i class="fa-solid fa-trophy text-gold"></i>
+      <span class="font-data text-white">Finalistas del Mundial</span>
+    </div>
+    <div id="finalistasGrid" class="grid grid-cols-2 gap-3"></div>
+  </div>
+</section>
+
+<!-- ============ 9. ESTADIOS ============ -->
+<section id="estadios" class="max-w-7xl mx-auto px-4 py-16 border-t border-line/40">
+  <div class="mb-8">
+    <span class="eyebrow text-[11px] text-magenta">Infraestructura</span>
+    <h2 class="font-display text-4xl md:text-5xl text-white uppercase mt-2">16 estadios oficiales</h2>
+    <p class="text-slate-400 mt-2">Capacidad, coordenadas, superficie, techo y partidos asignados de cada sede.</p>
+  </div>
+  <div id="stadiumsGrid" class="grid md:grid-cols-2 xl:grid-cols-3 gap-5"></div>
+</section>
+
+<!-- ============ 11. BOLETOS ============ -->
+<section id="boletos" class="max-w-7xl mx-auto px-4 py-16 border-t border-line/40">
+  <div class="mb-8">
+    <span class="eyebrow text-[11px] text-gold">Entradas</span>
+    <h2 class="font-display text-4xl md:text-5xl text-white uppercase mt-2">Boletos</h2>
+    <p class="text-slate-400 mt-2 max-w-2xl">Precios oficiales en dólares. Varían según el partido y la sede: la inauguración y los juegos de México y Estados Unidos son los más caros.</p>
+  </div>
+
+  <!-- Generales -->
+  <div class="flex items-center gap-2 mb-4">
+    <i class="fa-solid fa-ticket text-pitch"></i><span class="font-data text-white text-lg">Boletos generales</span>
+  </div>
+  <div class="grid sm:grid-cols-2 lg:grid-cols-5 gap-4 mb-12">
+    <div class="card rounded-2xl p-5 flex flex-col">
+      <span class="eyebrow text-[10px] text-slate-500">Aficionado de selección</span>
+      <span class="font-data text-white mt-1">Supporter Entry</span>
+      <span class="font-display text-3xl text-pitch mt-3">$60</span>
+      <span class="text-xs text-slate-500">USD · desde</span>
+      <p class="text-xs text-slate-400 mt-3">Solo para aficionados de selecciones clasificadas vía sus federaciones.</p>
+      <a href="https://www.fifa.com/tickets" target="_blank" rel="noopener" class="mt-auto pt-4"><span class="block text-center bg-pitch/15 hover:bg-pitch/25 border border-pitch/30 text-pitch py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-2"><i class="fa-solid fa-cart-shopping"></i> Comprar</span></a>
+    </div>
+    <div class="card rounded-2xl p-5 flex flex-col">
+      <span class="eyebrow text-[10px] text-slate-500">General / económica</span>
+      <span class="font-data text-white mt-1">Categoría 4</span>
+      <span class="font-display text-3xl text-white mt-3">$60<span class="text-lg text-slate-500">–125</span></span>
+      <span class="text-xs text-slate-500">USD por partido</span>
+      <p class="text-xs text-slate-400 mt-3">La opción más barata para público general en fase de grupos y algunas eliminatorias.</p>
+      <a href="https://www.fifa.com/tickets" target="_blank" rel="noopener" class="mt-auto pt-4"><span class="block text-center bg-white/5 hover:bg-white/10 border border-line text-white py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-2"><i class="fa-solid fa-cart-shopping"></i> Comprar</span></a>
+    </div>
+    <div class="card rounded-2xl p-5 flex flex-col">
+      <span class="eyebrow text-[10px] text-slate-500">Precio intermedio</span>
+      <span class="font-data text-white mt-1">Categoría 3</span>
+      <span class="font-display text-3xl text-white mt-3">$140<span class="text-lg text-slate-500">–215</span></span>
+      <span class="text-xs text-slate-500">USD por partido</span>
+      <p class="text-xs text-slate-400 mt-3">Buena visibilidad a un precio equilibrado.</p>
+      <a href="https://www.fifa.com/tickets" target="_blank" rel="noopener" class="mt-auto pt-4"><span class="block text-center bg-white/5 hover:bg-white/10 border border-line text-white py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-2"><i class="fa-solid fa-cart-shopping"></i> Comprar</span></a>
+    </div>
+    <div class="card rounded-2xl p-5 flex flex-col">
+      <span class="eyebrow text-[10px] text-slate-500">Preferente</span>
+      <span class="font-data text-white mt-1">Categoría 2</span>
+      <span class="font-display text-3xl text-white mt-3">$260<span class="text-lg text-slate-500">–465</span></span>
+      <span class="text-xs text-slate-500">USD por partido</span>
+      <p class="text-xs text-slate-400 mt-3">Ubicaciones preferentes dentro del estadio.</p>
+      <a href="https://www.fifa.com/tickets" target="_blank" rel="noopener" class="mt-auto pt-4"><span class="block text-center bg-white/5 hover:bg-white/10 border border-line text-white py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-2"><i class="fa-solid fa-cart-shopping"></i> Comprar</span></a>
+    </div>
+    <div class="card rounded-2xl p-5 flex flex-col glow-gold">
+      <span class="eyebrow text-[10px] text-gold">Premium general</span>
+      <span class="font-data text-white mt-1">Categoría 1</span>
+      <span class="font-display text-3xl text-gold mt-3">$345<span class="text-lg text-slate-500">–2,735</span></span>
+      <span class="text-xs text-slate-500">USD · según partido/sede</span>
+      <p class="text-xs text-slate-400 mt-3">Las mejores ubicaciones generales; el precio sube en inauguración y partidos estelares.</p>
+      <a href="https://www.fifa.com/tickets" target="_blank" rel="noopener" class="mt-auto pt-4"><span class="block text-center bg-gold/15 hover:bg-gold/25 border border-gold/40 text-gold py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-2"><i class="fa-solid fa-cart-shopping"></i> Comprar</span></a>
+    </div>
+  </div>
+
+  <!-- Hospitality -->
+  <div class="flex items-center gap-2 mb-4">
+    <i class="fa-solid fa-champagne-glasses text-gold"></i><span class="font-data text-white text-lg">Hospitality (VIP)</span>
+  </div>
+  <div class="grid sm:grid-cols-2 lg:grid-cols-5 gap-4">
+    <div class="card rounded-2xl p-5 border-gold/20 flex flex-col">
+      <span class="font-data text-white">FIFA Pavilion</span>
+      <div class="font-display text-2xl text-gold mt-2">$950</div><span class="text-xs text-slate-500">USD · desde</span>
+      <p class="text-xs text-slate-400 mt-3">Alimentos, bebidas y áreas exclusivas.</p>
+      <a href="https://www.fifa.com/tickets" target="_blank" rel="noopener" class="mt-auto pt-4"><span class="block text-center bg-gold/15 hover:bg-gold/25 border border-gold/40 text-gold py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-2"><i class="fa-solid fa-gem"></i> Adquirir</span></a>
+    </div>
+    <div class="card rounded-2xl p-5 border-gold/20 flex flex-col">
+      <span class="font-data text-white">Champions Club</span>
+      <div class="font-display text-2xl text-gold mt-2">$2,000</div><span class="text-xs text-slate-500">USD · desde</span>
+      <p class="text-xs text-slate-400 mt-3">Asientos premium, gastronomía de lujo y zonas exclusivas.</p>
+      <a href="https://www.fifa.com/tickets" target="_blank" rel="noopener" class="mt-auto pt-4"><span class="block text-center bg-gold/15 hover:bg-gold/25 border border-gold/40 text-gold py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-2"><i class="fa-solid fa-gem"></i> Adquirir</span></a>
+    </div>
+    <div class="card rounded-2xl p-5 border-gold/20 flex flex-col">
+      <span class="font-data text-white">VIP Lounge</span>
+      <div class="font-display text-2xl text-gold mt-2">$3,000</div><span class="text-xs text-slate-500">USD · desde</span>
+      <p class="text-xs text-slate-400 mt-3">Servicio premium con atención personalizada.</p>
+      <a href="https://www.fifa.com/tickets" target="_blank" rel="noopener" class="mt-auto pt-4"><span class="block text-center bg-gold/15 hover:bg-gold/25 border border-gold/40 text-gold py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-2"><i class="fa-solid fa-gem"></i> Adquirir</span></a>
+    </div>
+    <div class="card rounded-2xl p-5 border-gold/20 flex flex-col">
+      <span class="font-data text-white">Pitchside Lounge</span>
+      <div class="font-display text-2xl text-gold mt-2">$4,550</div><span class="text-xs text-slate-500">USD · desde</span>
+      <p class="text-xs text-slate-400 mt-3">Experiencia a nivel de cancha con alimentos gourmet.</p>
+      <a href="https://www.fifa.com/tickets" target="_blank" rel="noopener" class="mt-auto pt-4"><span class="block text-center bg-gold/15 hover:bg-gold/25 border border-gold/40 text-gold py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-2"><i class="fa-solid fa-gem"></i> Adquirir</span></a>
+    </div>
+    <div class="card rounded-2xl p-5 border-gold/30 glow-gold flex flex-col">
+      <span class="font-data text-white">Private Suite</span>
+      <div class="font-display text-2xl text-gold mt-2">$9,500</div><span class="text-xs text-slate-500">USD · desde</span>
+      <p class="text-xs text-slate-400 mt-3">Palco privado para grupos, catering y servicio personalizado.</p>
+      <a href="https://www.fifa.com/tickets" target="_blank" rel="noopener" class="mt-auto pt-4"><span class="block text-center bg-gold/15 hover:bg-gold/25 border border-gold/40 text-gold py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-2"><i class="fa-solid fa-gem"></i> Adquirir</span></a>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 3(b). SELECCIONES ============ -->
+<section id="selecciones" class="max-w-7xl mx-auto px-4 py-16 border-t border-line/40">
+  <div class="mb-8">
+    <span class="eyebrow text-[11px] text-orange">Participantes</span>
+    <h2 class="font-display text-4xl md:text-5xl text-white uppercase mt-2">48 selecciones</h2>
+    <p class="text-slate-400 mt-2">Organizadas por confederación. Toca cualquiera para ver su ficha completa.</p>
+  </div>
+  <div id="confederations" class="space-y-6"></div>
+</section>
+
+<!-- ============ 12. ADMINISTRADOR ============ -->
+<section id="admin" class="max-w-7xl mx-auto px-4 py-16 border-t border-line/40">
+  <div class="mb-8">
+    <span class="eyebrow text-[11px] text-magenta">Acceso restringido</span>
+    <h2 class="font-display text-4xl md:text-5xl text-white uppercase mt-2">Administrador</h2>
+    <p class="text-slate-400 mt-2">Inicia sesión para gestionar el torneo.</p>
+  </div>
+
+  <div class="max-w-md mx-auto card rounded-2xl overflow-hidden">
+    <div class="h-1.5 bg-gradient-to-r from-magenta to-orange"></div>
+    <div class="p-8">
+      <div class="flex items-center gap-3 mb-6">
+        <span class="grid place-items-center w-11 h-11 rounded-xl bg-white/5 border border-line"><i class="fa-solid fa-user-shield text-pitch text-lg"></i></span>
+        <div><div class="font-data text-white text-lg">Iniciar sesión</div><div class="eyebrow text-[10px] text-slate-500">Panel de administración</div></div>
+      </div>
+
+      <label class="block text-xs text-slate-400 mb-1">Usuario</label>
+      <div class="flex items-center gap-2 bg-ink border border-line rounded-lg px-3 mb-4 focus-within:ring-2 focus-within:ring-pitch">
+        <i class="fa-solid fa-user text-slate-500 text-sm"></i>
+        <input id="admUser" type="text" autocomplete="username" placeholder="admin"
+          class="w-full bg-transparent py-2.5 text-white text-sm focus:outline-none">
+      </div>
+
+      <label class="block text-xs text-slate-400 mb-1">Contraseña</label>
+      <div class="flex items-center gap-2 bg-ink border border-line rounded-lg px-3 mb-2 focus-within:ring-2 focus-within:ring-pitch">
+        <i class="fa-solid fa-lock text-slate-500 text-sm"></i>
+        <input id="admPass" type="password" autocomplete="current-password" placeholder="••••••••"
+          class="w-full bg-transparent py-2.5 text-white text-sm focus:outline-none">
+        <button id="admToggle" type="button" class="text-slate-500 hover:text-white text-sm"><i class="fa-solid fa-eye"></i></button>
+      </div>
+
+      <p id="admError" class="hidden text-magenta text-xs mb-3"><i class="fa-solid fa-circle-exclamation mr-1"></i></p>
+
+      <button id="admLogin" class="w-full bg-gradient-to-r from-magenta to-orange text-white font-semibold py-2.5 rounded-lg hover:brightness-110 transition mt-2">
+        Entrar
+      </button>
+
+      <p class="text-[11px] text-slate-500 mt-4 text-center">
+        Demo: usuario <span class="font-data text-slate-300">admin</span> · contraseña <span class="font-data text-slate-300">mundial2026</span>
+      </p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ ACERCA ============ -->
+<section id="acerca" class="max-w-7xl mx-auto px-4 py-16 border-t border-line/40">
+  <span class="eyebrow text-[11px] text-slate-500">Acerca del proyecto</span>
+  <h2 class="font-display text-4xl text-white uppercase mt-2">Cómo está hecho</h2>
+  <div class="grid md:grid-cols-3 gap-5 mt-6">
+    <div class="card rounded-2xl p-5">
+      <i class="fa-solid fa-code text-pitch text-xl"></i>
+      <h3 class="font-data text-white mt-3">Frontend</h3>
+      <p class="text-sm text-slate-400 mt-2">HTML5, Tailwind CSS y JavaScript puro (sin frameworks). Interfaz idéntica para los 3 backends.</p>
+    </div>
+    <div class="card rounded-2xl p-5">
+      <i class="fa-solid fa-database text-gold text-xl"></i>
+      <h3 class="font-data text-white mt-3">Backends</h3>
+      <p class="text-sm text-slate-400 mt-2">Mismo frontend consumiendo APIs sobre MySQL, PostgreSQL y MongoDB. Aquí los datos se simulan en el cliente para la demo.</p>
+    </div>
+    <div class="card rounded-2xl p-5">
+      <i class="fa-solid fa-diagram-project text-magenta text-xl"></i>
+      <h3 class="font-data text-white mt-3">Motor de simulación</h3>
+      <p class="text-sm text-slate-400 mt-2">Las tablas se calculan desde los marcadores; los dieciseisavos se generan por ganadores, subcampeones y mejores terceros, y cada fase final (octavos, cuartos y semifinales) por los ganadores de la ronda anterior.</p>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="border-t border-line/60 py-8 text-center text-xs text-slate-600">
+  Proyecto Integrador — Sistema de Gestión y Simulación · Copa Mundial FIFA 2026 · Frontend compartido (MySQL · PostgreSQL · MongoDB)
+</footer>
+
+<!-- ============ MODAL SELECCIÓN ============ -->
+<div id="modal" class="fixed inset-0 z-[60] hidden items-center justify-center p-4">
+  <div id="modalBg" class="absolute inset-0 bg-black/70 backdrop-blur-sm"></div>
+  <div id="modalCard" class="relative card rounded-2xl max-w-lg w-full max-h-[85vh] overflow-y-auto"></div>
+</div>
+
+<!-- ============ TOAST ============ -->
+<div id="toast" class="fixed bottom-6 left-1/2 -translate-x-1/2 translate-y-24 opacity-0 z-[70]
+     bg-surface2 border border-pitch/50 text-white px-5 py-3 rounded-xl shadow-2xl flex items-center gap-3">
+  <span class="live-dot"></span><span id="toastMsg">Actualizado</span>
+</div>
+
+<script>
+/* =========================================================
+   DATOS
+   ========================================================= */
+
+// Ficha por selección (bandera, confederación, ranking, DT, fortalezas, debilidades, estadio base)
+const TEAMS = {
+  'México':{f:'mx',c:'CONCACAF',r:14,dt:'Javier Aguirre',st:'Presión alta y localía',wk:'Definición irregular',std:'Estadio Azteca'},
+  'Sudáfrica':{f:'za',c:'CAF',r:60,dt:'Hugo Broos',st:'Velocidad por bandas',wk:'Falta de experiencia'},
+  'Corea del Sur':{f:'kr',c:'AFC',r:23,dt:'Hong Myung-bo',st:'Intensidad física',wk:'Defensa de balón parado'},
+  'Chequia':{f:'cz',c:'UEFA',r:40,dt:'Ivan Hašek',st:'Juego aéreo',wk:'Transiciones lentas'},
+  'Suiza':{f:'ch',c:'UEFA',r:19,dt:'Murat Yakin',st:'Orden defensivo',wk:'Poca profundidad de banca'},
+  'Canadá':{f:'ca',c:'CONCACAF',r:31,dt:'Jesse Marsch',st:'Contragolpe letal',wk:'Presión bajo asedio',std:'BC Place'},
+  'Bosnia y Herzegovina':{f:'ba',c:'UEFA',r:74,dt:'Sergej Barbarez',st:'Mediocampo creativo',wk:'Bajo fondo físico'},
+  'Catar':{f:'qa',c:'AFC',r:35,dt:'Bartolomé Márquez',st:'Posesión paciente',wk:'Falta de gol'},
+  'Brasil':{f:'br',c:'CONMEBOL',r:5,dt:'Carlo Ancelotti',st:'Talento individual',wk:'Presión mediática'},
+  'Marruecos':{f:'ma',c:'CAF',r:12,dt:'Walid Regragui',st:'Bloque compacto',wk:'Dependencia de figuras'},
+  'Escocia':{f:'gb-sct',c:'UEFA',r:39,dt:'Steve Clarke',st:'Intensidad y entrega',wk:'Creatividad limitada'},
+  'Haití':{f:'ht',c:'CONCACAF',r:83,dt:'Sébastien Migné',st:'Sorpresa táctica',wk:'Inexperiencia mundialista'},
+  'Estados Unidos':{f:'us',c:'CONCACAF',r:16,dt:'Mauricio Pochettino',st:'Físico y juventud',wk:'Cierre de partidos',std:'SoFi Stadium'},
+  'Australia':{f:'au',c:'AFC',r:24,dt:'Tony Popovic',st:'Carácter competitivo',wk:'Generación de ocasiones'},
+  'Paraguay':{f:'py',c:'CONMEBOL',r:47,dt:'Gustavo Alfaro',st:'Solidez defensiva',wk:'Pausa ofensiva'},
+  'Turquía':{f:'tr',c:'UEFA',r:26,dt:'Vincenzo Montella',st:'Ataque vertical',wk:'Concentración defensiva'},
+  'Alemania':{f:'de',c:'UEFA',r:10,dt:'Julian Nagelsmann',st:'Estructura colectiva',wk:'Recambio en defensa'},
+  'Costa de Marfil':{f:'ci',c:'CAF',r:41,dt:'Emerse Faé',st:'Potencia física',wk:'Orden posicional'},
+  'Ecuador':{f:'ec',c:'CONMEBOL',r:22,dt:'Sebastián Beccacece',st:'Presión coordinada',wk:'Definición'},
+  'Curazao':{f:'cw',c:'CONCACAF',r:88,dt:'Dick Advocaat',st:'Bloque ordenado',wk:'Fondo de plantilla'},
+  'Países Bajos':{f:'nl',c:'UEFA',r:7,dt:'Ronald Koeman',st:'Salida limpia',wk:'Contras al espacio'},
+  'Japón':{f:'jp',c:'AFC',r:18,dt:'Hajime Moriyasu',st:'Velocidad y técnica',wk:'Juego aéreo defensivo'},
+  'Suecia':{f:'se',c:'UEFA',r:33,dt:'Jon Dahl Tomasson',st:'Balón parado',wk:'Ritmo de circulación'},
+  'Túnez':{f:'tn',c:'CAF',r:49,dt:'Sami Trabelsi',st:'Disciplina táctica',wk:'Peso ofensivo'},
+  'Bélgica':{f:'be',c:'UEFA',r:8,dt:'Rudi García',st:'Calidad en tres cuartos',wk:'Edad de referentes'},
+  'Egipto':{f:'eg',c:'CAF',r:36,dt:'Hossam Hassan',st:'Figura desequilibrante',wk:'Dependencia individual'},
+  'Irán':{f:'ir',c:'AFC',r:20,dt:'Amir Ghalenoei',st:'Físico y orden',wk:'Elaboración'},
+  'Nueva Zelanda':{f:'nz',c:'OFC',r:89,dt:'Darren Bazeley',st:'Juego directo',wk:'Nivel de rivales'},
+  'España':{f:'es',c:'UEFA',r:2,dt:'Luis de la Fuente',st:'Posesión y presión',wk:'Contragolpe rival'},
+  'Cabo Verde':{f:'cv',c:'CAF',r:70,dt:'Bubista',st:'Sorpresa y garra',wk:'Debut mundialista'},
+  'Uruguay':{f:'uy',c:'CONMEBOL',r:15,dt:'Marcelo Bielsa',st:'Intensidad total',wk:'Desgaste físico'},
+  'Arabia Saudita':{f:'sa',c:'AFC',r:58,dt:'Hervé Renard',st:'Presión alta',wk:'Definición'},
+  'Francia':{f:'fr',c:'UEFA',r:3,dt:'Didier Deschamps',st:'Poderío individual',wk:'Arranques lentos'},
+  'Noruega':{f:'no',c:'UEFA',r:29,dt:'Ståle Solbakken',st:'Delantera letal',wk:'Fondo de plantel'},
+  'Senegal':{f:'sn',c:'CAF',r:17,dt:'Pape Thiaw',st:'Potencia y talento',wk:'Ansiedad ofensiva'},
+  'Irak':{f:'iq',c:'AFC',r:55,dt:'Graham Arnold',st:'Entrega y físico',wk:'Jerarquía'},
+  'Argentina':{f:'ar',c:'CONMEBOL',r:1,dt:'Lionel Scaloni',st:'Campeón vigente',wk:'Recambio generacional'},
+  'Austria':{f:'at',c:'UEFA',r:25,dt:'Ralf Rangnick',st:'Presión intensa',wk:'Definición'},
+  'Argelia':{f:'dz',c:'CAF',r:37,dt:'Vladimir Petković',st:'Talento en ataque',wk:'Regularidad'},
+  'Jordania':{f:'jo',c:'AFC',r:62,dt:'Jamal Sellami',st:'Orden y contragolpe',wk:'Debut mundialista'},
+  'Colombia':{f:'co',c:'CONMEBOL',r:9,dt:'Néstor Lorenzo',st:'Mediocampo de nivel',wk:'Cierre de series'},
+  'Portugal':{f:'pt',c:'UEFA',r:6,dt:'Roberto Martínez',st:'Profundidad de plantel',wk:'Balance defensivo'},
+  'RD del Congo':{f:'cd',c:'CAF',r:57,dt:'Sébastien Desabre',st:'Físico imponente',wk:'Precisión'},
+  'Uzbekistán':{f:'uz',c:'AFC',r:52,dt:'Timur Kapadze',st:'Proyecto sólido',wk:'Debut mundialista'},
+  'Inglaterra':{f:'gb-eng',c:'UEFA',r:4,dt:'Thomas Tuchel',st:'Plantilla profunda',wk:'Presión de favorito'},
+  'Croacia':{f:'hr',c:'UEFA',r:11,dt:'Zlatko Dalić',st:'Mediocampo experto',wk:'Edad del núcleo'},
+  'Ghana':{f:'gh',c:'CAF',r:68,dt:'Otto Addo',st:'Velocidad ofensiva',wk:'Concentración'},
+  'Panamá':{f:'pa',c:'CONCACAF',r:30,dt:'Thomas Christiansen',st:'Orden y contra',wk:'Jerarquía'},
+};
+
+// Los 12 grupos con los RESULTADOS REALES del Mundial 2026 (3 jornadas por grupo).
+// Cada equipo tiene índice 0..3; los partidos guardan {h,a,hg,ag}.
+const SEED_GROUPS = {
+  A:{teams:['México','Sudáfrica','Corea del Sur','Chequia'], matches:[
+     {h:0,a:1,hg:2,ag:0},{h:2,a:3,hg:2,ag:1},{h:3,a:1,hg:1,ag:1},{h:0,a:2,hg:1,ag:0},{h:3,a:0,hg:0,ag:3},{h:1,a:2,hg:1,ag:0}]},
+  B:{teams:['Suiza','Canadá','Bosnia y Herzegovina','Catar'], matches:[
+     {h:1,a:2,hg:1,ag:1},{h:3,a:0,hg:1,ag:1},{h:0,a:2,hg:4,ag:1},{h:1,a:3,hg:6,ag:0},{h:0,a:1,hg:2,ag:1},{h:2,a:3,hg:3,ag:1}]},
+  C:{teams:['Brasil','Marruecos','Escocia','Haití'], matches:[
+     {h:0,a:1,hg:1,ag:1},{h:3,a:2,hg:0,ag:1},{h:0,a:3,hg:3,ag:0},{h:2,a:1,hg:0,ag:1},{h:2,a:0,hg:0,ag:3},{h:1,a:3,hg:4,ag:2}]},
+  D:{teams:['Estados Unidos','Australia','Paraguay','Turquía'], matches:[
+     {h:0,a:2,hg:4,ag:1},{h:1,a:3,hg:2,ag:0},{h:0,a:1,hg:2,ag:0},{h:3,a:2,hg:0,ag:1},{h:3,a:0,hg:3,ag:2},{h:2,a:1,hg:0,ag:0}]},
+  E:{teams:['Alemania','Costa de Marfil','Ecuador','Curazao'], matches:[
+     {h:0,a:3,hg:7,ag:1},{h:1,a:2,hg:1,ag:0},{h:0,a:1,hg:2,ag:1},{h:2,a:3,hg:0,ag:0},{h:2,a:0,hg:2,ag:1},{h:3,a:1,hg:0,ag:2}]},
+  F:{teams:['Países Bajos','Japón','Suecia','Túnez'], matches:[
+     {h:0,a:1,hg:2,ag:2},{h:2,a:3,hg:5,ag:1},{h:0,a:2,hg:5,ag:1},{h:3,a:1,hg:0,ag:4},{h:3,a:0,hg:1,ag:3},{h:1,a:2,hg:1,ag:1}]},
+  G:{teams:['Bélgica','Egipto','Irán','Nueva Zelanda'], matches:[
+     {h:0,a:1,hg:1,ag:1},{h:2,a:3,hg:2,ag:2},{h:0,a:2,hg:0,ag:0},{h:3,a:1,hg:1,ag:3},{h:3,a:0,hg:1,ag:5},{h:1,a:2,hg:1,ag:1}]},
+  H:{teams:['España','Cabo Verde','Uruguay','Arabia Saudita'], matches:[
+     {h:0,a:1,hg:0,ag:0},{h:3,a:2,hg:1,ag:1},{h:0,a:3,hg:4,ag:0},{h:2,a:1,hg:2,ag:2},{h:2,a:0,hg:0,ag:1},{h:1,a:3,hg:0,ag:0}]},
+  I:{teams:['Francia','Noruega','Senegal','Irak'], matches:[
+     {h:0,a:2,hg:3,ag:1},{h:3,a:1,hg:1,ag:4},{h:0,a:3,hg:3,ag:0},{h:1,a:2,hg:3,ag:2},{h:1,a:0,hg:1,ag:4},{h:2,a:3,hg:5,ag:0}]},
+  J:{teams:['Argentina','Austria','Argelia','Jordania'], matches:[
+     {h:0,a:2,hg:3,ag:0},{h:1,a:3,hg:3,ag:1},{h:0,a:1,hg:2,ag:0},{h:3,a:2,hg:1,ag:2},{h:3,a:0,hg:1,ag:3},{h:2,a:1,hg:3,ag:3}]},
+  K:{teams:['Colombia','Portugal','RD del Congo','Uzbekistán'], matches:[
+     {h:1,a:2,hg:1,ag:1},{h:3,a:0,hg:1,ag:3},{h:1,a:3,hg:5,ag:0},{h:0,a:2,hg:1,ag:0},{h:0,a:1,hg:0,ag:0},{h:2,a:3,hg:3,ag:1}]},
+  L:{teams:['Inglaterra','Croacia','Ghana','Panamá'], matches:[
+     {h:0,a:1,hg:4,ag:2},{h:2,a:3,hg:1,ag:0},{h:0,a:2,hg:0,ag:0},{h:3,a:1,hg:0,ag:1},{h:3,a:0,hg:0,ag:2},{h:1,a:2,hg:2,ag:1}]},
+};
+// Estado de trabajo (editable). Deep copy del seed.
+// Fechas reales por grupo (orden: J1·1, J1·2, J2·1, J2·2, J3·1, J3·2), junio 2026
+const GDATES = {
+  A:[11,11,18,18,24,24], B:[12,13,18,18,24,24], C:[13,13,19,19,24,24], D:[12,13,19,19,25,25],
+  E:[14,14,20,20,25,25], F:[14,14,20,20,25,25], G:[15,15,21,21,26,26], H:[15,15,21,21,26,26],
+  I:[16,16,22,22,26,26], J:[16,16,22,22,27,27], K:[17,17,23,23,27,27], L:[17,17,23,23,27,27],
+};
+Object.keys(SEED_GROUPS).forEach(k=>
+  SEED_GROUPS[k].matches.forEach((m,i)=> m.d = `2026-06-${String(GDATES[k][i]).padStart(2,'0')}`));
+
+let GROUPS = JSON.parse(JSON.stringify(SEED_GROUPS));
+const GKEYS = Object.keys(SEED_GROUPS);
+
+// 16 estadios (coordenadas, techo, superficie, apertura, partidos)
+const STADIUMS = [
+  {n:'Estadio Azteca', city:'Ciudad de México', cc:'MX', cap:83264, lat:19.3029, lng:-99.1505, roof:'Descubierto', surf:'Césped natural', open:1966, m:'Inauguración · 2 de grupos · Dieciseisavos'},
+  {n:'Estadio BBVA', city:'Monterrey', cc:'MX', cap:53500, lat:25.6690, lng:-100.2440, roof:'Descubierto', surf:'Césped natural', open:2015, m:'3 de grupos · Dieciseisavos'},
+  {n:'Estadio Akron', city:'Guadalajara', cc:'MX', cap:48071, lat:20.6819, lng:-103.4625, roof:'Descubierto', surf:'Césped natural', open:2010, m:'4 de fase de grupos'},
+  {n:'MetLife Stadium', city:'Nueva York / NJ', cc:'US', cap:82500, lat:40.8135, lng:-74.0745, roof:'Descubierto', surf:'Césped híbrido', open:2010, m:'Grupos · Semifinal · GRAN FINAL'},
+  {n:'SoFi Stadium', city:'Los Ángeles', cc:'US', cap:70240, lat:33.9535, lng:-118.3392, roof:'Techo fijo', surf:'Césped natural', open:2020, m:'Debut de EE. UU. · Cuartos'},
+  {n:'Mercedes-Benz Stadium', city:'Atlanta', cc:'US', cap:71000, lat:33.7554, lng:-84.4009, roof:'Techo retráctil', surf:'Césped híbrido', open:2017, m:'Grupos · Octavos · Semifinal'},
+  {n:'AT&T Stadium', city:'Dallas', cc:'US', cap:80000, lat:32.7473, lng:-97.0945, roof:'Techo retráctil', surf:'Césped natural', open:2009, m:'Grupos · Semifinal'},
+  {n:'NRG Stadium', city:'Houston', cc:'US', cap:72220, lat:29.6847, lng:-95.4107, roof:'Techo retráctil', surf:'Césped natural', open:2002, m:'Grupos · Octavos'},
+  {n:'Lincoln Financial Field', city:'Filadelfia', cc:'US', cap:69796, lat:39.9008, lng:-75.1675, roof:'Descubierto', surf:'Césped natural', open:2003, m:'Grupos · Octavos'},
+  {n:"Levi's Stadium", city:'San Francisco', cc:'US', cap:70909, lat:37.4030, lng:-121.9700, roof:'Descubierto', surf:'Césped natural', open:2014, m:'Grupos · Dieciseisavos'},
+  {n:'Lumen Field', city:'Seattle', cc:'US', cap:69000, lat:47.5952, lng:-122.3316, roof:'Descubierto', surf:'Césped natural', open:2002, m:'Grupos · Octavos'},
+  {n:'Arrowhead Stadium', city:'Kansas City', cc:'US', cap:76416, lat:39.0489, lng:-94.4839, roof:'Descubierto', surf:'Césped natural', open:1972, m:'Grupos · Cuartos'},
+  {n:'Gillette Stadium', city:'Boston', cc:'US', cap:65878, lat:42.0909, lng:-71.2643, roof:'Descubierto', surf:'Césped natural', open:2002, m:'Grupos · Cuartos'},
+  {n:'Hard Rock Stadium', city:'Miami', cc:'US', cap:65326, lat:25.9580, lng:-80.2389, roof:'Sombra parcial', surf:'Césped natural', open:1987, m:'Grupos · Tercer lugar'},
+  {n:'BC Place', city:'Vancouver', cc:'CA', cap:54500, lat:49.2768, lng:-123.1119, roof:'Techo retráctil', surf:'Césped híbrido', open:1983, m:'Grupos · Octavos'},
+  {n:'BMO Field', city:'Toronto', cc:'CA', cap:45000, lat:43.6332, lng:-79.4185, roof:'Descubierto', surf:'Césped natural', open:2007, m:'Debut de Canadá · Dieciseisavos'},
+];
+const FLAG_CC = {MX:'🇲🇽', US:'🇺🇸', CA:'🇨🇦'};
+
+// Plantilla de dieciseisavos: reproduce EXACTAMENTE los cruces del Mundial 2026.
+// W=ganador de grupo, R=subcampeón, T=mejor tercero por ranking (1..8).
+// El emparejamiento se recalcula solo al cambiar resultados de grupos.
+const R32 = [
+  {s:'Estadio Azteca', t1:['R','A'], t2:['R','B'], date:'28 jun', time:'12:00', price:250},
+  {s:'MetLife',        t1:['W','C'], t2:['R','F'], date:'29 jun', time:'16:00', price:250},
+  {s:'SoFi',           t1:['W','E'], t2:['T',7],   date:'29 jun', time:'19:00', price:180},
+  {s:'AT&T',           t1:['W','F'], t2:['R','C'], date:'29 jun', time:'12:00', price:180},
+  {s:'Mercedes-Benz',  t1:['R','E'], t2:['R','I'], date:'30 jun', time:'12:00', price:180},
+  {s:'NRG',            t1:['W','I'], t2:['T',2],   date:'30 jun', time:'16:00', price:250},
+  {s:'Estadio Azteca', t1:['W','A'], t2:['T',3],   date:'30 jun', time:'19:00', price:250},
+  {s:'Lincoln Fin.',   t1:['W','L'], t2:['T',1],   date:'01 jul', time:'12:00', price:180},
+  {s:'Gillette',       t1:['W','G'], t2:['T',8],   date:'01 jul', time:'16:00', price:120},
+  {s:'Lumen',          t1:['W','D'], t2:['T',5],   date:'01 jul', time:'19:00', price:120},
+  {s:'Estadio BBVA',   t1:['W','H'], t2:['R','J'], date:'02 jul', time:'12:00', price:180},
+  {s:'Arrowhead',      t1:['R','K'], t2:['R','L'], date:'02 jul', time:'16:00', price:120},
+  {s:'BC Place',       t1:['W','B'], t2:['T',6],   date:'02 jul', time:'19:00', price:180},
+  {s:'Estadio Akron',  t1:['W','J'], t2:['T',4],   date:'28 jun', time:'16:00', price:250},
+  {s:'Hard Rock',      t1:['R','G'], t2:['R','H'], date:'01 jul', time:'14:00', price:120},
+  {s:"Levi's",         t1:['W','K'], t2:['R','D'], date:'02 jul', time:'18:00', price:180},
+];
+// Resultados reales de dieciseisavos (editables). pen:[p1,p2] solo si hubo penales.
+const SEED_R32 = [
+  {hg:0,ag:1},               {hg:2,ag:1},               {hg:1,ag:1,pen:[3,4]},     {hg:1,ag:1,pen:[2,3]},
+  {hg:1,ag:2},               {hg:3,ag:0},               {hg:2,ag:0},               {hg:2,ag:1},
+  {hg:3,ag:2},               {hg:2,ag:0},               {hg:3,ag:0},               {hg:2,ag:1},
+  {hg:2,ag:0},               {hg:2,ag:0},               {hg:1,ag:0},               {hg:2,ag:1},
+];
+let R32RES = JSON.parse(JSON.stringify(SEED_R32));
+
+/* ---------------------------------------------------------
+   OCTAVOS DE FINAL (fase final)
+   Cada llave toma a los GANADORES de dos partidos de dieciseisavos.
+   w:[i,j] = índices (0-based) de los partidos de R32 cuyos ganadores se enfrentan.
+   --------------------------------------------------------- */
+const R16 = [
+  {w:[0,3],   s:'NRG Stadium',            city:'Houston',            date:'04 jul', time:'12:00', price:400},
+  {w:[2,5],   s:'Lincoln Financial Field',city:'Filadelfia',         date:'04 jul', time:'16:00', price:400},
+  {w:[1,4],   s:'MetLife Stadium',        city:'Nueva York / NJ',    date:'05 jul', time:'12:00', price:500},
+  {w:[6,7],   s:'Estadio Azteca',         city:'Ciudad de México',   date:'05 jul', time:'16:00', price:500},
+  {w:[11,10], s:'AT&T Stadium',           city:'Dallas',             date:'06 jul', time:'12:00', price:450},
+  {w:[9,8],   s:'Lumen Field',            city:'Seattle',            date:'06 jul', time:'16:00', price:450},
+  {w:[13,14], s:'Mercedes-Benz Stadium',  city:'Atlanta',            date:'07 jul', time:'12:00', price:450},
+  {w:[12,15], s:'BC Place',               city:'Vancouver',          date:'07 jul', time:'16:00', price:400},
+];
+// Resultados REALES de octavos del Mundial 2026 (editables). pen:[p1,p2] solo si hubo penales.
+const SEED_R16 = [
+  {hg:0,ag:3},              // Canadá 0-3 Marruecos
+  {hg:0,ag:1},              // Paraguay 0-1 Francia
+  {hg:1,ag:2},              // Brasil 1-2 Noruega
+  {hg:2,ag:3},              // México 2-3 Inglaterra
+  {hg:0,ag:1},              // Portugal 0-1 España
+  {hg:1,ag:4},              // Estados Unidos 1-4 Bélgica
+  {hg:3,ag:2},              // Argentina 3-2 Egipto
+  {hg:0,ag:0,pen:[4,3]},    // Suiza 0-0 Colombia (Suiza gana 4-3 en penales)
+];
+let R16RES = JSON.parse(JSON.stringify(SEED_R16));
+
+/* ---------------------------------------------------------
+   CUARTOS DE FINAL
+   w:[i,j] = índices (0-based) de los partidos de OCTAVOS cuyos ganadores se enfrentan.
+   --------------------------------------------------------- */
+const R8 = [
+  {w:[1,0], s:'Boston Stadium',                 city:'Boston',       date:'09 jul', time:'14:00', price:600},
+  {w:[4,5], s:'Los Angeles Stadium',            city:'Los Ángeles',  date:'10 jul', time:'13:00', price:650},
+  {w:[2,3], s:'Hard Rock Stadium',              city:'Miami',        date:'11 jul', time:'15:00', price:650},
+  {w:[6,7], s:'GEHA Field at Arrowhead Stadium',city:'Kansas City',  date:'11 jul', time:'19:00', price:700},
+];
+// Resultados REALES de cuartos del Mundial 2026 (editables).
+const SEED_R8 = [
+  {hg:2,ag:0},   // Francia 2-0 Marruecos
+  {hg:2,ag:1},   // España 2-1 Bélgica
+  {hg:1,ag:2},   // Noruega 1-2 Inglaterra
+  {hg:3,ag:1},   // Argentina 3-1 Suiza
+];
+let R8RES = JSON.parse(JSON.stringify(SEED_R8));
+
+/* ---------------------------------------------------------
+   SEMIFINALES
+   w:[i,j] = índices (0-based) de los partidos de CUARTOS cuyos ganadores se enfrentan.
+   --------------------------------------------------------- */
+const SF = [
+  {w:[0,1], s:'AT&T Stadium',          city:'Arlington, Texas', date:'14 jul', time:'13:00', price:900},
+  {w:[2,3], s:'Mercedes-Benz Stadium', city:'Atlanta',          date:'15 jul', time:'13:00', price:900},
+];
+// Resultados REALES de semifinales. La 2ª aún está EN DISPUTA (pending).
+const SEED_SF = [
+  {hg:0,ag:2},        // Francia 0-2 España
+  {pending:true},     // Inglaterra vs Argentina — programado / en disputa
+];
+let SFRES = JSON.parse(JSON.stringify(SEED_SF));
+
+/* =========================================================
+   LÓGICA (motor de simulación)
+   ========================================================= */
+
+// Calcula la tabla de un grupo desde sus marcadores y la ordena
+function standings(key){
+  const g = GROUPS[key];
+  const row = g.teams.map(name => ({name, ...TEAMS[name], pj:0,pg:0,pe:0,pp:0,gf:0,gc:0,dg:0,pt:0}));
+  g.matches.forEach(m=>{
+    const H=row[m.h], A=row[m.a];
+    H.pj++; A.pj++; H.gf+=m.hg; H.gc+=m.ag; A.gf+=m.ag; A.gc+=m.hg;
+    if(m.hg>m.ag){ H.pg++; A.pp++; H.pt+=3; }
+    else if(m.hg<m.ag){ A.pg++; H.pp++; A.pt+=3; }
+    else { H.pe++; A.pe++; H.pt++; A.pt++; }
+  });
+  row.forEach(r=> r.dg = r.gf - r.gc);
+  return row.sort((a,b)=> b.pt-a.pt || b.dg-a.dg || b.gf-a.gf || a.name.localeCompare(b.name));
+}
+
+// Devuelve un objeto por grupo con [ordenado] ya calculado
+function allStandings(){ const o={}; GKEYS.forEach(k=> o[k]=standings(k)); return o; }
+
+// Ranking de los 12 terceros → mejores 8
+function bestThirds(tables){
+  const thirds = GKEYS.map(k=> ({g:k, ...tables[k][2]}));
+  thirds.sort((a,b)=> b.pt-a.pt || b.dg-a.dg || b.gf-a.gf || a.name.localeCompare(b.name));
+  return thirds; // [0..7] clasifican
+}
+
+// Resuelve un código de slot a una selección
+function resolveSlot(code, tables, thirds){
+  const [type, ref] = code;
+  if(type==='W') return tables[ref][0];
+  if(type==='R') return tables[ref][1];
+  if(type==='T') return thirds[ref-1]; // 1-indexado
+  return null;
+}
+
+/* =========================================================
+   RENDER
+   ========================================================= */
+const $ = s => document.querySelector(s);
+const flagImg = (f,cls='w-7 h-5') => `<img src="https://flagcdn.com/${f}.svg" class="${cls} object-cover rounded-sm ring-1 ring-white/10" alt="">`;
+
+function renderHomeStats(){
+  const items = [
+    {k:'Selecciones', v:'48', i:'fa-users', c:'text-pitch'},
+    {k:'Estadios', v:'16', i:'fa-stadium', c:'text-gold'},
+    {k:'Grupos', v:'12', i:'fa-table-cells-large', c:'text-magenta'},
+    {k:'Países sede', v:'3', i:'fa-earth-americas', c:'text-orange'},
+  ];
+  $('#homeStats').innerHTML = items.map(x=>`
+    <div class="card rounded-xl p-4">
+      <i class="fa-solid ${x.i} ${x.c}"></i>
+      <div class="font-display text-4xl text-white mt-2 leading-none">${x.v}</div>
+      <div class="eyebrow text-[10px] text-slate-500 mt-1">${x.k}</div>
+    </div>`).join('');
+}
+
+function tableHTML(rows, thirdsSet, key){
+  const body = rows.map((r,i)=>{
+    let dot='bg-slate-600', extra='';
+    if(i<2){ dot='bg-pitch'; }
+    else if(i===2 && thirdsSet.has(key)){ dot='bg-gold'; extra='text-gold'; }
+    const dgc = r.dg>0?'text-pitch':r.dg<0?'text-slate-500':'text-slate-400';
+    return `<tr class="border-t border-line/50 hover:bg-white/5">
+      <td class="pl-4 pr-1 py-2"><span class="inline-block w-1.5 h-1.5 rounded-full ${dot}"></span></td>
+      <td class="py-2">${flagImg(r.f)}</td>
+      <td class="py-2 pr-2 font-medium text-white ${extra}">${r.name}</td>
+      <td class="py-2 text-center text-slate-400 font-data">${r.pj}</td>
+      <td class="py-2 text-center text-slate-400 font-data hidden sm:table-cell">${r.pg}</td>
+      <td class="py-2 text-center text-slate-400 font-data hidden sm:table-cell">${r.pe}</td>
+      <td class="py-2 text-center text-slate-400 font-data hidden sm:table-cell">${r.pp}</td>
+      <td class="py-2 text-center text-slate-400 font-data hidden md:table-cell">${r.gf}</td>
+      <td class="py-2 text-center text-slate-400 font-data hidden md:table-cell">${r.gc}</td>
+      <td class="py-2 text-center font-data ${dgc}">${r.dg>0?'+':''}${r.dg}</td>
+      <td class="py-2 text-center pr-4 font-data font-bold text-white bg-white/5">${r.pt}</td>
+    </tr>`;
+  }).join('');
+  return `<table class="w-full text-sm">
+    <thead><tr class="text-[10px] eyebrow text-slate-500">
+      <th></th><th></th><th class="text-left py-2">Selección</th>
+      <th class="py-2">PJ</th>
+      <th class="py-2 hidden sm:table-cell">PG</th><th class="py-2 hidden sm:table-cell">PE</th><th class="py-2 hidden sm:table-cell">PP</th>
+      <th class="py-2 hidden md:table-cell">GF</th><th class="py-2 hidden md:table-cell">GC</th>
+      <th class="py-2">DG</th><th class="py-2 pr-4 text-white">PT</th>
+    </tr></thead>
+    <tbody>${body}</tbody></table>`;
+}
+
+function renderGroups(tables, thirdsSet){
+  $('#groupsGrid').innerHTML = GKEYS.map(k=>`
+    <div class="card rounded-2xl overflow-hidden">
+      <div class="px-4 py-2.5 bg-gradient-to-r from-surface2 to-surface flex items-center justify-between border-b border-line">
+        <span class="font-display text-lg text-white">GRUPO ${k}</span>
+        <span class="eyebrow text-[10px] text-slate-500">Jornada 3 · final</span>
+      </div>
+      ${tableHTML(tables[k], thirdsSet, k)}
+    </div>`).join('');
+}
+
+// Determina el ganador de un partido de dieciseisavos (1 = t1, 2 = t2, 0 = sin definir)
+function winnerOf(res){
+  if(!res) return 0;
+  if(res.hg>res.ag) return 1;
+  if(res.hg<res.ag) return 2;
+  if(res.pen) return res.pen[0]>res.pen[1] ? 1 : 2;
+  return 0;
+}
+function renderBracket(tables, thirds){
+  const thirdsQualified = thirds.slice(0,8);
+  $('#bracket').innerHTML = R32.map((mt,i)=>{
+    const t1=resolveSlot(mt.t1, tables, thirdsQualified);
+    const t2=resolveSlot(mt.t2, tables, thirdsQualified);
+    const res=R32RES[i]; const w=winnerOf(res);
+    const teamRow=(t,side)=>{
+      if(!t) return `<div class="flex items-center gap-2 min-w-0 py-0.5"><span class="text-slate-600 text-sm italic">Por definir</span></div>`;
+      const win = w===side;
+      const goals = res ? (side===1?res.hg:res.ag) : '';
+      return `<div class="flex items-center gap-2 min-w-0 py-0.5 ${win?'':'opacity-70'}">
+        ${flagImg(t.f,'w-6 h-4')}
+        <span class="truncate text-sm ${win?'text-white font-semibold':'text-slate-300'}">${t.name}</span>
+        ${win?'<i class="fa-solid fa-check text-pitch text-[10px] ml-auto mr-1"></i>':'<span class="ml-auto"></span>'}
+        <span class="score-badge text-base ${win?'text-white':'text-slate-500'}">${goals}</span>
+      </div>`;
+    };
+    const penTxt = res&&res.pen ? `<span class="text-[10px] text-gold ml-1">(${res.pen[0]}-${res.pen[1]} pen)</span>` : '';
+    return `<div class="bracket-card ${i%2?'has-line':''} card rounded-xl p-3">
+      <div class="flex items-center justify-between text-[10px] eyebrow text-slate-500 mb-2">
+        <span>Partido ${String(i+1).padStart(2,'0')} ${penTxt}</span>
+        <span class="text-pitch">${mt.date} · ${mt.time}</span>
+      </div>
+      <div class="space-y-1">${teamRow(t1,1)}<div class="h-px bg-line/60"></div>${teamRow(t2,2)}</div>
+      <div class="flex items-center justify-between mt-3 pt-2 border-t border-line/50 text-[11px] text-slate-500">
+        <span><i class="fa-solid fa-location-dot mr-1"></i>${mt.s}</span>
+        <span class="text-gold font-data">$${mt.price} USD</span>
+      </div>
+    </div>`;
+  }).join('');
+
+  // Ranking de terceros
+  $('#thirdsTable').innerHTML = `<table class="w-full text-sm min-w-[520px]">
+    <thead><tr class="text-[10px] eyebrow text-slate-500 text-left">
+      <th class="py-2 pl-1">#</th><th class="py-2">Grupo</th><th class="py-2">Selección</th>
+      <th class="py-2 text-center">PT</th><th class="py-2 text-center">DG</th><th class="py-2 text-center">GF</th><th class="py-2 text-right pr-1">Estado</th>
+    </tr></thead><tbody>
+    ${thirds.map((t,i)=>`
+      <tr class="border-t border-line/50 ${i<8?'':'opacity-45'}">
+        <td class="py-2 pl-1 font-data ${i<8?'text-gold':'text-slate-500'}">${i+1}</td>
+        <td class="py-2 font-data">${t.g}</td>
+        <td class="py-2 text-white flex items-center gap-2">${flagImg(t.f,'w-6 h-4')}${t.name}</td>
+        <td class="py-2 text-center font-data">${t.pt}</td>
+        <td class="py-2 text-center font-data">${t.dg>0?'+':''}${t.dg}</td>
+        <td class="py-2 text-center font-data">${t.gf}</td>
+        <td class="py-2 text-right pr-1">${i<8?'<span class="text-pitch text-xs">Clasifica</span>':'<span class="text-slate-600 text-xs">Fuera</span>'}</td>
+      </tr>`).join('')}
+  </tbody></table>`;
+}
+
+/* ---------- OCTAVOS: motor y render ---------- */
+// Devuelve la selección ganadora del partido i de dieciseisavos (o null si sigue empatado)
+function r32Winner(i){
+  const {tables, thirds} = LAST;
+  if(!tables) return null;
+  const tq = thirds.slice(0,8);
+  const w = winnerOf(R32RES[i]);
+  if(!w) return null;
+  const mt = R32[i];
+  return resolveSlot(w===1 ? mt.t1 : mt.t2, tables, tq);
+}
+// Devuelve la selección ganadora del partido i de octavos (pasa a cuartos)
+function r16Winner(i){
+  const w = winnerOf(R16RES[i]);
+  if(!w) return null;
+  return r32Winner(R16[i].w[w-1]);
+}
+
+function renderR16Bracket(){
+  if(!LAST.tables) return;
+  $('#r16Bracket').innerHTML = R16.map((mt,i)=>{
+    const t1 = r32Winner(mt.w[0]), t2 = r32Winner(mt.w[1]);
+    const res = R16RES[i], w = winnerOf(res);
+    const teamRow = (t, side)=>{
+      if(!t) return `<div class="flex items-center gap-2 min-w-0 py-0.5"><span class="text-slate-600 text-sm italic">Por definir</span></div>`;
+      const win = w===side;
+      const goals = side===1 ? res.hg : res.ag;
+      return `<div class="flex items-center gap-2 min-w-0 py-0.5 ${win?'':'opacity-70'}">
+        ${flagImg(t.f,'w-6 h-4')}
+        <span class="truncate text-sm ${win?'text-white font-semibold':'text-slate-300'}">${t.name}</span>
+        ${win?'<i class="fa-solid fa-check text-gold text-[10px] ml-auto mr-1"></i>':'<span class="ml-auto"></span>'}
+        <span class="score-badge text-base ${win?'text-white':'text-slate-500'}">${goals}</span>
+      </div>`;
+    };
+    const penTxt = res.pen ? `<span class="text-[10px] text-gold ml-1">(${res.pen[0]}-${res.pen[1]} pen)</span>` : '';
+    return `<div class="card rounded-xl p-3 border-gold/20">
+      <div class="flex items-center justify-between text-[10px] eyebrow text-slate-500 mb-2">
+        <span>Octavos ${String(i+1).padStart(2,'0')} ${penTxt}</span>
+        <span class="text-gold">${mt.date} · ${mt.time}</span>
+      </div>
+      <div class="space-y-1">${teamRow(t1,1)}<div class="h-px bg-line/60"></div>${teamRow(t2,2)}</div>
+      <div class="flex items-center justify-between mt-3 pt-2 border-t border-line/50 text-[11px] text-slate-500">
+        <span><i class="fa-solid fa-location-dot mr-1"></i>${mt.s}</span>
+        <span class="text-gold font-data">$${mt.price} USD</span>
+      </div>
+      <div class="text-[10px] text-slate-600 mt-1"><i class="fa-solid fa-city mr-1"></i>${mt.city}</div>
+    </div>`;
+  }).join('');
+
+  // Los 8 que avanzan a cuartos
+  $('#cuartosGrid').innerHTML = R16.map((mt,i)=>{
+    const t = r16Winner(i);
+    return t
+      ? `<div class="flex items-center gap-2 bg-gold/10 border border-gold/30 rounded-lg px-3 py-2">
+           ${flagImg(t.f,'w-6 h-4')}<span class="text-sm text-white truncate">${t.name}</span>
+         </div>`
+      : `<div class="flex items-center gap-2 bg-white/5 border border-line rounded-lg px-3 py-2 text-slate-600 text-xs">Por definir</div>`;
+  }).join('');
+}
+
+/* ---------- CUARTOS: motor y render ---------- */
+function r8Winner(i){
+  const w = winnerOf(R8RES[i]);
+  if(!w) return null;
+  return r16Winner(R8[i].w[w-1]);
+}
+function renderR8Bracket(){
+  if(!LAST.tables) return;
+  $('#r8Bracket').innerHTML = R8.map((mt,i)=>{
+    const t1=r16Winner(mt.w[0]), t2=r16Winner(mt.w[1]);
+    const res=R8RES[i], w=winnerOf(res);
+    const teamRow=(t,side)=>{
+      if(!t) return `<div class="flex items-center gap-2 min-w-0 py-0.5"><span class="text-slate-600 text-sm italic">Por definir</span></div>`;
+      const win=w===side, goals=side===1?res.hg:res.ag;
+      return `<div class="flex items-center gap-2 min-w-0 py-0.5 ${win?'':'opacity-70'}">
+        ${flagImg(t.f,'w-6 h-4')}
+        <span class="truncate text-sm ${win?'text-white font-semibold':'text-slate-300'}">${t.name}</span>
+        ${win?'<i class="fa-solid fa-check text-gold text-[10px] ml-auto mr-1"></i>':'<span class="ml-auto"></span>'}
+        <span class="score-badge text-base ${win?'text-white':'text-slate-500'}">${goals}</span>
+      </div>`;
+    };
+    const penTxt = res.pen ? `<span class="text-[10px] text-gold ml-1">(${res.pen[0]}-${res.pen[1]} pen)</span>` : '';
+    return `<div class="card rounded-xl p-3 border-gold/25">
+      <div class="flex items-center justify-between text-[10px] eyebrow text-slate-500 mb-2">
+        <span>Cuartos ${String(i+1).padStart(2,'0')} ${penTxt}</span>
+        <span class="text-gold">${mt.date} · ${mt.time}</span>
+      </div>
+      <div class="space-y-1">${teamRow(t1,1)}<div class="h-px bg-line/60"></div>${teamRow(t2,2)}</div>
+      <div class="flex items-center justify-between mt-3 pt-2 border-t border-line/50 text-[11px] text-slate-500">
+        <span><i class="fa-solid fa-location-dot mr-1"></i>${mt.s}</span>
+        <span class="text-gold font-data">$${mt.price} USD</span>
+      </div>
+      <div class="text-[10px] text-slate-600 mt-1"><i class="fa-solid fa-city mr-1"></i>${mt.city}</div>
+    </div>`;
+  }).join('');
+
+  $('#semisGrid').innerHTML = R8.map((mt,i)=>{
+    const t=r8Winner(i);
+    return t
+      ? `<div class="flex items-center gap-2 bg-gold/10 border border-gold/30 rounded-lg px-3 py-2">
+           ${flagImg(t.f,'w-6 h-4')}<span class="text-sm text-white truncate">${t.name}</span></div>`
+      : `<div class="flex items-center gap-2 bg-white/5 border border-line rounded-lg px-3 py-2 text-slate-600 text-xs">Por definir</div>`;
+  }).join('');
+}
+
+/* ---------- SEMIFINALES: motor y render ---------- */
+function sfWinner(i){
+  const res=SFRES[i];
+  if(res.pending) return null;
+  const w=winnerOf(res);
+  if(!w) return null;
+  return r8Winner(SF[i].w[w-1]);
+}
+function renderSFBracket(){
+  if(!LAST.tables) return;
+  $('#sfBracket').innerHTML = SF.map((mt,i)=>{
+    const t1=r8Winner(mt.w[0]), t2=r8Winner(mt.w[1]);
+    const res=SFRES[i], w=res.pending?0:winnerOf(res);
+    const teamRow=(t,side)=>{
+      if(!t) return `<div class="flex items-center gap-2 min-w-0 py-0.5"><span class="text-slate-600 text-sm italic">Por definir</span></div>`;
+      const win=w===side, goals=res.pending?'–':(side===1?res.hg:res.ag);
+      return `<div class="flex items-center gap-2 min-w-0 py-0.5 ${win||res.pending?'':'opacity-70'}">
+        ${flagImg(t.f,'w-7 h-5')}
+        <span class="truncate text-base ${win?'text-white font-semibold':'text-slate-300'}">${t.name}</span>
+        ${win?'<i class="fa-solid fa-check text-gold text-xs ml-auto mr-1"></i>':'<span class="ml-auto"></span>'}
+        <span class="score-badge text-lg ${win?'text-white':'text-slate-500'}">${goals}</span>
+      </div>`;
+    };
+    const penTxt = res.pen ? `<span class="text-[10px] text-gold ml-1">(${res.pen[0]}-${res.pen[1]} pen)</span>` : '';
+    const estado = res.pending
+      ? `<span class="text-[10px] eyebrow text-magenta flex items-center gap-1"><span class="live-dot"></span> En disputa</span>`
+      : `<span class="text-gold text-xs">${mt.date} · ${mt.time}</span>`;
+    return `<div class="card rounded-xl p-4 border-gold/30 ${res.pending?'glow-gold':''}">
+      <div class="flex items-center justify-between text-[10px] eyebrow text-slate-500 mb-2">
+        <span>Semifinal ${i+1} ${penTxt}</span>
+        ${estado}
+      </div>
+      <div class="space-y-1.5">${teamRow(t1,1)}<div class="h-px bg-line/60"></div>${teamRow(t2,2)}</div>
+      <div class="flex items-center justify-between mt-3 pt-2 border-t border-line/50 text-[11px] text-slate-500">
+        <span><i class="fa-solid fa-location-dot mr-1"></i>${mt.s} · ${mt.city}</span>
+        <span class="text-gold font-data">$${mt.price} USD</span>
+      </div>
+    </div>`;
+  }).join('');
+
+  $('#finalistasGrid').innerHTML = SF.map((mt,i)=>{
+    const t=sfWinner(i);
+    return t
+      ? `<div class="flex items-center gap-2 bg-gold/15 border border-gold/40 rounded-lg px-3 py-2.5 glow-gold">
+           ${flagImg(t.f,'w-7 h-5')}<span class="text-sm text-white font-semibold truncate">${t.name}</span>
+           <i class="fa-solid fa-trophy text-gold ml-auto text-xs"></i></div>`
+      : `<div class="flex items-center gap-2 bg-white/5 border border-line rounded-lg px-3 py-2.5 text-slate-600 text-xs">${SFRES[i].pending?'Semifinal en disputa':'Por definir'}</div>`;
+  }).join('');
+}
+
+function renderStadiums(){
+  $('#stadiumsGrid').innerHTML = STADIUMS.map(s=>{
+    const maps = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(s.n+' '+s.city)}`;
+    return `<div class="card rounded-2xl overflow-hidden flex flex-col">
+      <div class="px-4 py-3 border-b border-line flex items-center justify-between bg-gradient-to-r from-surface2 to-surface">
+        <span class="font-data text-white text-lg">${s.n}</span>
+        <span class="text-xs bg-white/5 border border-line px-2 py-0.5 rounded-full">${FLAG_CC[s.cc]} ${s.city}</span>
+      </div>
+      <div class="p-4 space-y-3 flex-grow">
+        <div class="grid grid-cols-2 gap-3 text-sm">
+          <div><div class="eyebrow text-[9px] text-slate-500">Capacidad</div><div class="font-data text-white text-lg">${s.cap.toLocaleString('es-MX')}</div></div>
+          <div><div class="eyebrow text-[9px] text-slate-500">Inaugurado</div><div class="font-data text-white text-lg">${s.open}</div></div>
+          <div><div class="eyebrow text-[9px] text-slate-500">Techo</div><div class="text-slate-300">${s.roof}</div></div>
+          <div><div class="eyebrow text-[9px] text-slate-500">Superficie</div><div class="text-slate-300">${s.surf}</div></div>
+        </div>
+        <div><div class="eyebrow text-[9px] text-slate-500 mb-1">Partidos asignados</div><div class="text-sm text-slate-300">${s.m}</div></div>
+        <div class="flex items-center gap-2 text-xs text-slate-500 font-data">
+          <i class="fa-solid fa-map-pin text-magenta"></i> ${s.lat.toFixed(4)}, ${s.lng.toFixed(4)}
+        </div>
+      </div>
+      <a href="${maps}" target="_blank" rel="noopener"
+         class="m-4 mt-0 text-center bg-white/5 hover:bg-white/10 border border-line py-2 rounded-lg text-sm flex items-center justify-center gap-2">
+        <i class="fa-solid fa-location-arrow text-pitch"></i> Ver en Google Maps
+      </a>
+    </div>`;
+  }).join('');
+}
+
+const CONF = [
+  {id:'UEFA', label:'UEFA — Europa', color:'text-indigo-300'},
+  {id:'CONMEBOL', label:'CONMEBOL — Sudamérica', color:'text-pitch'},
+  {id:'CONCACAF', label:'CONCACAF — Norte, Centro y Caribe', color:'text-orange'},
+  {id:'CAF', label:'CAF — África', color:'text-gold'},
+  {id:'AFC', label:'AFC — Asia', color:'text-magenta'},
+  {id:'OFC', label:'OFC — Oceanía', color:'text-teal-300'},
+];
+function groupOf(name){ return GKEYS.find(k=> GROUPS[k].teams.includes(name)); }
+
+function renderSelecciones(){
+  $('#confederations').innerHTML = CONF.map(cf=>{
+    const list = Object.keys(TEAMS).filter(n=>TEAMS[n].c===cf.id).sort((a,b)=>TEAMS[a].r-TEAMS[b].r);
+    return `<div class="card rounded-2xl p-4">
+      <div class="flex items-center justify-between border-b border-line pb-2 mb-3">
+        <span class="font-data ${cf.color}">${cf.label}</span>
+        <span class="text-xs bg-white/5 border border-line px-2 py-0.5 rounded-full">${list.length} cupos</span>
+      </div>
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
+        ${list.map(n=>`
+          <button data-team="${n}" class="team-btn text-left bg-white/[.03] hover:bg-white/10 border border-line rounded-lg px-3 py-2 flex items-center gap-2 transition">
+            ${flagImg(TEAMS[n].f,'w-6 h-4')}
+            <span class="truncate text-sm text-slate-200">${n}</span>
+          </button>`).join('')}
+      </div>
+    </div>`;
+  }).join('');
+  document.querySelectorAll('.team-btn').forEach(b=> b.onclick=()=>openModal(b.dataset.team));
+}
+
+function openModal(name){
+  const t = TEAMS[name]; const g = groupOf(name);
+  const maps = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(t.std||('Estadio '+name))}`;
+  $('#modalCard').innerHTML = `
+    <div class="relative">
+      <div class="h-24 bg-gradient-to-r from-magenta/30 via-surface2 to-orange/30"></div>
+      <button id="modalClose" class="absolute top-3 right-3 w-8 h-8 grid place-items-center rounded-full bg-black/40 hover:bg-black/60 text-white"><i class="fa-solid fa-xmark"></i></button>
+      <div class="px-6 -mt-10">
+        <div class="flex items-end gap-3">
+          ${flagImg(t.f,'w-16 h-11 ring-2 ring-ink')}
+          <div><h3 class="font-display text-3xl text-white leading-none">${name}</h3>
+          <span class="eyebrow text-[10px] text-slate-400">${t.c}</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="p-6 pt-4 space-y-4">
+      <div class="grid grid-cols-3 gap-3 text-center">
+        <div class="bg-white/5 rounded-lg py-3"><div class="font-display text-2xl text-gold">#${t.r}</div><div class="eyebrow text-[9px] text-slate-500">Ranking FIFA</div></div>
+        <div class="bg-white/5 rounded-lg py-3"><div class="font-display text-2xl text-white">${g||'-'}</div><div class="eyebrow text-[9px] text-slate-500">Grupo</div></div>
+        <div class="bg-white/5 rounded-lg py-3"><div class="font-data text-sm text-white pt-1">${t.dt}</div><div class="eyebrow text-[9px] text-slate-500">Entrenador</div></div>
+      </div>
+      <div class="grid sm:grid-cols-2 gap-3">
+        <div class="bg-pitch/10 border border-pitch/30 rounded-lg p-3">
+          <div class="eyebrow text-[9px] text-pitch mb-1">Fortaleza</div><div class="text-sm text-slate-200">${t.st}</div>
+        </div>
+        <div class="bg-magenta/10 border border-magenta/30 rounded-lg p-3">
+          <div class="eyebrow text-[9px] text-magenta mb-1">Debilidad</div><div class="text-sm text-slate-200">${t.wk}</div>
+        </div>
+      </div>
+      <a href="${maps}" target="_blank" rel="noopener" class="block text-center bg-white/5 hover:bg-white/10 border border-line py-2.5 rounded-lg text-sm">
+        <i class="fa-solid fa-location-dot text-pitch mr-1"></i> Estadio base ${t.std?('· '+t.std):''} — abrir en Maps
+      </a>
+    </div>`;
+  $('#modal').classList.remove('hidden'); $('#modal').classList.add('flex');
+  $('#modalClose').onclick = closeModal;
+}
+function closeModal(){ $('#modal').classList.add('hidden'); $('#modal').classList.remove('flex'); }
+$('#modalBg').onclick = closeModal;
+document.addEventListener('keydown', e=>{ if(e.key==='Escape') closeModal(); });
+
+/* ---------- CALENDARIO ---------- */
+const MES = ['','ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+function isoR32(str){ const [dd,mm]=str.split(' '); return `2026-${mm==='jul'?'07':'06'}-${dd.padStart(2,'0')}`; }
+function fixtureRow(f){
+  const cell=(name,right)=> name
+    ? `<div class="flex items-center gap-2 min-w-0 ${right?'justify-end':''}">
+         ${right?'':flagImg(TEAMS[name].f,'w-6 h-4')}<span class="truncate text-sm text-slate-200">${name}</span>${right?flagImg(TEAMS[name].f,'w-6 h-4'):''}
+       </div>`
+    : `<span class="text-slate-600 text-sm italic ${right?'block text-right':''}">Por definir</span>`;
+  const pen = f.pen ? `<div class="text-[9px] text-gold text-center mt-0.5">pen ${f.pen[0]}-${f.pen[1]}</div>` : '';
+  return `<div class="px-4 py-2.5 hover:bg-white/5">
+    <div class="eyebrow text-[9px] text-slate-500 mb-1">${f.badge}</div>
+    <div class="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+      ${cell(f.t1,true)}
+      <div><div class="score-badge text-white bg-ink border border-line rounded px-2 py-0.5 text-sm text-center">${f.s1} - ${f.s2}</div>${pen}</div>
+      ${cell(f.t2,false)}
+    </div>
+  </div>`;
+}
+function renderCalendar(){
+  const fx = [];
+  GKEYS.forEach(k=> GROUPS[k].matches.forEach((m,i)=>{
+    fx.push({iso:m.d, badge:`Grupo ${k} · Jornada ${i<2?1:i<4?2:3}`,
+      t1:GROUPS[k].teams[m.h], t2:GROUPS[k].teams[m.a], s1:m.hg, s2:m.ag});
+  }));
+  if(LAST.tables){
+    const tq = LAST.thirds.slice(0,8);
+    R32.forEach((mt,i)=>{
+      const a=resolveSlot(mt.t1,LAST.tables,tq), b=resolveSlot(mt.t2,LAST.tables,tq), r=R32RES[i];
+      fx.push({iso:isoR32(mt.date), badge:`Dieciseisavos · ${mt.s}`,
+        t1:a?a.name:null, t2:b?b.name:null, s1:r.hg, s2:r.ag, pen:r.pen});
+    });
+    R16.forEach((mt,i)=>{
+      const a=r32Winner(mt.w[0]), b=r32Winner(mt.w[1]), r=R16RES[i];
+      fx.push({iso:isoR32(mt.date), badge:`Octavos de final · ${mt.s}`,
+        t1:a?a.name:null, t2:b?b.name:null, s1:r.hg, s2:r.ag, pen:r.pen});
+    });
+    R8.forEach((mt,i)=>{
+      const a=r16Winner(mt.w[0]), b=r16Winner(mt.w[1]), r=R8RES[i];
+      fx.push({iso:isoR32(mt.date), badge:`Cuartos de final · ${mt.city}`,
+        t1:a?a.name:null, t2:b?b.name:null, s1:r.hg, s2:r.ag, pen:r.pen});
+    });
+    SF.forEach((mt,i)=>{
+      const a=r8Winner(mt.w[0]), b=r8Winner(mt.w[1]), r=SFRES[i];
+      fx.push({iso:isoR32(mt.date), badge:`Semifinal · ${mt.city}`,
+        t1:a?a.name:null, t2:b?b.name:null,
+        s1:r.pending?'–':r.hg, s2:r.pending?'–':r.ag, pen:r.pen});
+    });
+  }
+  const byDate={}; fx.forEach(f=> (byDate[f.iso]=byDate[f.iso]||[]).push(f));
+  const dates = Object.keys(byDate).sort();
+  const fmt = iso=>{ const p=iso.split('-'); return `${+p[2]} ${MES[+p[1]]}`; };
+  $('#calendar').innerHTML = dates.map(d=>`
+    <div class="card rounded-xl overflow-hidden">
+      <div class="px-4 py-2 bg-gradient-to-r from-surface2 to-surface border-b border-line flex items-center justify-between">
+        <span class="font-data text-white">${fmt(d)} <span class="text-slate-500 text-xs">2026</span></span>
+        <span class="eyebrow text-[10px] text-slate-500">${byDate[d].length} partidos</span>
+      </div>
+      <div class="divide-y divide-line/40">${byDate[d].map(fixtureRow).join('')}</div>
+    </div>`).join('');
+}
+
+/* ---------- ADMINISTRADOR (login demo) ---------- */
+function adminLogin(){
+  const u=$('#admUser').value.trim(), p=$('#admPass').value, err=$('#admError');
+  if(u==='admin' && p==='mundial2026'){
+    err.classList.add('hidden');
+    $('#admUser').value=''; $('#admPass').value='';
+    toast('Bienvenido, administrador');
+    document.getElementById('inicio').scrollIntoView({behavior:'smooth'});
+  } else {
+    err.innerHTML='<i class="fa-solid fa-circle-exclamation mr-1"></i> Usuario o contraseña incorrectos.';
+    err.classList.remove('hidden');
+  }
+}
+$('#admLogin').addEventListener('click', adminLogin);
+$('#admPass').addEventListener('keydown', e=>{ if(e.key==='Enter') adminLogin(); });
+$('#admToggle').addEventListener('click', ()=>{
+  const inp=$('#admPass'); const show=inp.type==='password';
+  inp.type = show?'text':'password';
+  $('#admToggle').innerHTML = `<i class="fa-solid fa-eye${show?'-slash':''}"></i>`;
+});
+
+/* ---------- PANEL DE RESULTADOS ---------- */
+function renderGroupSelect(){
+  $('#groupSelect').innerHTML = GKEYS.map(k=>`<option value="${k}">Grupo ${k}</option>`).join('');
+}
+function renderEditor(key){
+  const g = GROUPS[key];
+  $('#liveTableTitle').textContent = `Tabla en vivo · Grupo ${key}`;
+  $('#matchEditor').innerHTML = g.matches.map((m,idx)=>{
+    const H=g.teams[m.h], A=g.teams[m.a];
+    return `<div class="flex items-center gap-2 bg-white/[.03] border border-line rounded-lg p-2">
+      <div class="flex items-center gap-2 flex-1 justify-end min-w-0">
+        <span class="text-sm text-white truncate">${H}</span>${flagImg(TEAMS[H].f,'w-6 h-4')}
+      </div>
+      <input type="number" min="0" max="20" value="${m.hg}" data-g="${key}" data-i="${idx}" data-side="hg"
+        class="score-inp w-11 text-center bg-ink border border-line rounded-md py-1.5 text-white score-badge focus:outline-none focus:ring-2 focus:ring-pitch">
+      <span class="text-slate-600">-</span>
+      <input type="number" min="0" max="20" value="${m.ag}" data-g="${key}" data-i="${idx}" data-side="ag"
+        class="score-inp w-11 text-center bg-ink border border-line rounded-md py-1.5 text-white score-badge focus:outline-none focus:ring-2 focus:ring-pitch">
+      <div class="flex items-center gap-2 flex-1 min-w-0">
+        ${flagImg(TEAMS[A].f,'w-6 h-4')}<span class="text-sm text-white truncate">${A}</span>
+      </div>
+    </div>`;
+  }).join('');
+  document.querySelectorAll('.score-inp').forEach(inp=>{
+    inp.addEventListener('input', e=>{
+      let v = parseInt(e.target.value); if(isNaN(v)||v<0) v=0; if(v>20) v=20;
+      const {g,i,side} = e.target.dataset;
+      GROUPS[g].matches[i][side] = v;
+      recompute(g);
+    });
+  });
+}
+function renderLiveTable(key, tables, thirdsSet){
+  $('#liveTable').innerHTML = tableHTML(tables[key], thirdsSet, key);
+  $('#liveTable').querySelectorAll('tbody tr').forEach(tr=>{ tr.classList.add('flash'); });
+}
+
+/* ---------- Editor de dieciseisavos ---------- */
+let LAST = { tables:null, thirds:null };
+function renderR32Editor(){
+  const {tables, thirds} = LAST; if(!tables) return;
+  const tq = thirds.slice(0,8);
+  $('#r32Editor').innerHTML = R32.map((mt,i)=>{
+    const t1=resolveSlot(mt.t1,tables,tq), t2=resolveSlot(mt.t2,tables,tq), res=R32RES[i];
+    const tie = res.hg===res.ag;
+    return `<div class="bg-white/[.03] border border-line rounded-lg p-2">
+      <div class="flex items-center gap-2">
+        <span class="text-[10px] text-slate-500 font-data w-6">P${String(i+1).padStart(2,'0')}</span>
+        <div class="flex items-center gap-1.5 flex-1 justify-end min-w-0">
+          <span class="text-xs text-white truncate">${t1?t1.name:'—'}</span>${t1?flagImg(t1.f,'w-5 h-3.5'):''}
+        </div>
+        <input type="number" min="0" max="20" value="${res.hg}" data-i="${i}" data-side="hg"
+          class="r32-inp w-9 text-center bg-ink border border-line rounded-md py-1 text-white score-badge text-sm focus:outline-none focus:ring-2 focus:ring-pitch">
+        <span class="text-slate-600 text-xs">-</span>
+        <input type="number" min="0" max="20" value="${res.ag}" data-i="${i}" data-side="ag"
+          class="r32-inp w-9 text-center bg-ink border border-line rounded-md py-1 text-white score-badge text-sm focus:outline-none focus:ring-2 focus:ring-pitch">
+        <div class="flex items-center gap-1.5 flex-1 min-w-0">
+          ${t2?flagImg(t2.f,'w-5 h-3.5'):''}<span class="text-xs text-white truncate">${t2?t2.name:'—'}</span>
+        </div>
+      </div>
+      <div class="pen-row flex items-center justify-center gap-1.5 mt-1.5 ${tie?'':'hidden'}">
+        <span class="text-[10px] text-gold eyebrow">Penales</span>
+        <input type="number" min="0" max="20" value="${res.pen?res.pen[0]:0}" data-i="${i}" data-side="p0"
+          class="r32-inp w-9 text-center bg-ink border border-gold/40 rounded-md py-0.5 text-gold score-badge text-xs">
+        <span class="text-slate-600 text-xs">-</span>
+        <input type="number" min="0" max="20" value="${res.pen?res.pen[1]:0}" data-i="${i}" data-side="p1"
+          class="r32-inp w-9 text-center bg-ink border border-gold/40 rounded-md py-0.5 text-gold score-badge text-xs">
+      </div>
+    </div>`;
+  }).join('');
+  document.querySelectorAll('.r32-inp').forEach(inp=> inp.addEventListener('input', e=>{
+    let v=parseInt(e.target.value); if(isNaN(v)||v<0)v=0; if(v>20)v=20;
+    const {i,side}=e.target.dataset; const res=R32RES[i];
+    if(side==='p0'||side==='p1'){ if(!res.pen)res.pen=[0,0]; res.pen[side==='p0'?0:1]=v; }
+    else { res[side]=v; if(res.hg!==res.ag) delete res.pen; }
+    recompute(null, 'r32');
+  }));
+}
+function renderQualified(){
+  const {tables, thirds} = LAST; if(!tables) return;
+  const tq = thirds.slice(0,8);
+  $('#qualifiedList').innerHTML = R32.map((mt,i)=>{
+    const w=winnerOf(R32RES[i]); const t=w? resolveSlot(w===1?mt.t1:mt.t2, tables, tq):null;
+    return t? `<div class="flex items-center gap-2 bg-pitch/10 border border-pitch/25 rounded-lg px-2 py-1.5">
+      ${flagImg(t.f,'w-5 h-3.5')}<span class="text-xs text-white truncate">${t.name}</span></div>`
+    : `<div class="flex items-center gap-2 bg-white/5 border border-line rounded-lg px-2 py-1.5 text-slate-600 text-xs">Empate — define penales</div>`;
+  }).join('');
+}
+
+/* ---------- Editor de octavos ---------- */
+function renderR16Editor(){
+  if(!LAST.tables) return;
+  $('#r16Editor').innerHTML = R16.map((mt,i)=>{
+    const t1=r32Winner(mt.w[0]), t2=r32Winner(mt.w[1]), res=R16RES[i];
+    const tie = res.hg===res.ag;
+    return `<div class="bg-white/[.03] border border-line rounded-lg p-2">
+      <div class="flex items-center gap-2">
+        <span class="text-[10px] text-slate-500 font-data w-6">O${String(i+1).padStart(2,'0')}</span>
+        <div class="flex items-center gap-1.5 flex-1 justify-end min-w-0">
+          <span class="text-xs text-white truncate">${t1?t1.name:'—'}</span>${t1?flagImg(t1.f,'w-5 h-3.5'):''}
+        </div>
+        <input type="number" min="0" max="20" value="${res.hg}" data-i="${i}" data-side="hg"
+          class="r16-inp w-9 text-center bg-ink border border-line rounded-md py-1 text-white score-badge text-sm focus:outline-none focus:ring-2 focus:ring-gold">
+        <span class="text-slate-600 text-xs">-</span>
+        <input type="number" min="0" max="20" value="${res.ag}" data-i="${i}" data-side="ag"
+          class="r16-inp w-9 text-center bg-ink border border-line rounded-md py-1 text-white score-badge text-sm focus:outline-none focus:ring-2 focus:ring-gold">
+        <div class="flex items-center gap-1.5 flex-1 min-w-0">
+          ${t2?flagImg(t2.f,'w-5 h-3.5'):''}<span class="text-xs text-white truncate">${t2?t2.name:'—'}</span>
+        </div>
+      </div>
+      <div class="pen-row flex items-center justify-center gap-1.5 mt-1.5 ${tie?'':'hidden'}">
+        <span class="text-[10px] text-gold eyebrow">Penales</span>
+        <input type="number" min="0" max="20" value="${res.pen?res.pen[0]:0}" data-i="${i}" data-side="p0"
+          class="r16-inp w-9 text-center bg-ink border border-gold/40 rounded-md py-0.5 text-gold score-badge text-xs">
+        <span class="text-slate-600 text-xs">-</span>
+        <input type="number" min="0" max="20" value="${res.pen?res.pen[1]:0}" data-i="${i}" data-side="p1"
+          class="r16-inp w-9 text-center bg-ink border border-gold/40 rounded-md py-0.5 text-gold score-badge text-xs">
+      </div>
+      <div class="text-[10px] text-slate-600 mt-1 text-center">${mt.s} · ${mt.date}</div>
+    </div>`;
+  }).join('');
+  document.querySelectorAll('.r16-inp').forEach(inp=> inp.addEventListener('input', e=>{
+    let v=parseInt(e.target.value); if(isNaN(v)||v<0)v=0; if(v>20)v=20;
+    const {i,side}=e.target.dataset; const res=R16RES[i];
+    if(side==='p0'||side==='p1'){ if(!res.pen)res.pen=[0,0]; res.pen[side==='p0'?0:1]=v; }
+    else { res[side]=v; if(res.hg!==res.ag) delete res.pen; }
+    recompute(null, 'r16');
+  }));
+}
+function renderCuartos(){
+  if(!LAST.tables) return;
+  $('#cuartosList').innerHTML = R16.map((mt,i)=>{
+    const t = r16Winner(i);
+    return t? `<div class="flex items-center gap-2 bg-gold/10 border border-gold/25 rounded-lg px-2 py-1.5">
+      ${flagImg(t.f,'w-5 h-3.5')}<span class="text-xs text-white truncate">${t.name}</span></div>`
+    : `<div class="flex items-center gap-2 bg-white/5 border border-line rounded-lg px-2 py-1.5 text-slate-600 text-xs">Empate — define penales</div>`;
+  }).join('');
+}
+
+/* ---------- Editor genérico de una llave de eliminatoria ---------- */
+function koEditor(containerSel, cls, matches, resArr, resolveTeam, onChange){
+  $(containerSel).innerHTML = matches.map((mt,i)=>{
+    const t1=resolveTeam(mt.w[0]), t2=resolveTeam(mt.w[1]), res=resArr[i];
+    const pending = !!res.pending;
+    const tie = !pending && res.hg===res.ag;
+    return `<div class="bg-white/[.03] border border-line rounded-lg p-2">
+      <div class="flex items-center gap-2">
+        <span class="text-[10px] text-slate-500 font-data w-6">${String(i+1).padStart(2,'0')}</span>
+        <div class="flex items-center gap-1.5 flex-1 justify-end min-w-0">
+          <span class="text-xs text-white truncate">${t1?t1.name:'—'}</span>${t1?flagImg(t1.f,'w-5 h-3.5'):''}
+        </div>
+        <input type="number" min="0" max="20" value="${pending?0:res.hg}" data-i="${i}" data-side="hg"
+          class="${cls} w-9 text-center bg-ink border border-line rounded-md py-1 text-white score-badge text-sm focus:outline-none focus:ring-2 focus:ring-gold">
+        <span class="text-slate-600 text-xs">-</span>
+        <input type="number" min="0" max="20" value="${pending?0:res.ag}" data-i="${i}" data-side="ag"
+          class="${cls} w-9 text-center bg-ink border border-line rounded-md py-1 text-white score-badge text-sm focus:outline-none focus:ring-2 focus:ring-gold">
+        <div class="flex items-center gap-1.5 flex-1 min-w-0">
+          ${t2?flagImg(t2.f,'w-5 h-3.5'):''}<span class="text-xs text-white truncate">${t2?t2.name:'—'}</span>
+        </div>
+      </div>
+      <div class="pen-row flex items-center justify-center gap-1.5 mt-1.5 ${tie?'':'hidden'}">
+        <span class="text-[10px] text-gold eyebrow">Penales</span>
+        <input type="number" min="0" max="20" value="${res.pen?res.pen[0]:0}" data-i="${i}" data-side="p0"
+          class="${cls} w-9 text-center bg-ink border border-gold/40 rounded-md py-0.5 text-gold score-badge text-xs">
+        <span class="text-slate-600 text-xs">-</span>
+        <input type="number" min="0" max="20" value="${res.pen?res.pen[1]:0}" data-i="${i}" data-side="p1"
+          class="${cls} w-9 text-center bg-ink border border-gold/40 rounded-md py-0.5 text-gold score-badge text-xs">
+      </div>
+      <div class="text-[10px] text-slate-600 mt-1 text-center">${mt.s} · ${mt.date}${pending?' · <span class="text-magenta">en disputa</span>':''}</div>
+    </div>`;
+  }).join('');
+  document.querySelectorAll(cls.startsWith('.')?cls:'.'+cls).forEach(inp=> inp.addEventListener('input', e=>{
+    let v=parseInt(e.target.value); if(isNaN(v)||v<0)v=0; if(v>20)v=20;
+    const {i,side}=e.target.dataset; const res=resArr[i];
+    delete res.pending; // al escribir un marcador ya deja de estar "en disputa"
+    if(side==='p0'||side==='p1'){ if(!res.pen)res.pen=[0,0]; res.pen[side==='p0'?0:1]=v; }
+    else { if(res.hg===undefined)res.hg=0; if(res.ag===undefined)res.ag=0; res[side]=v; if(res.hg!==res.ag) delete res.pen; }
+    onChange();
+  }));
+}
+function renderR8Editor(){
+  if(!LAST.tables) return;
+  koEditor('#r8Editor', 'r8-inp', R8, R8RES, r16Winner, ()=>recompute(null,'r8'));
+}
+function renderSemis(){
+  if(!LAST.tables) return;
+  $('#semisList').innerHTML = R8.map((mt,i)=>{
+    const t=r8Winner(i);
+    return t? `<div class="flex items-center gap-2 bg-gold/10 border border-gold/25 rounded-lg px-2 py-1.5">
+      ${flagImg(t.f,'w-5 h-3.5')}<span class="text-xs text-white truncate">${t.name}</span></div>`
+    : `<div class="flex items-center gap-2 bg-white/5 border border-line rounded-lg px-2 py-1.5 text-slate-600 text-xs">Empate — define penales</div>`;
+  }).join('');
+}
+function renderSFEditor(){
+  if(!LAST.tables) return;
+  koEditor('#sfEditor', 'sf-inp', SF, SFRES, r8Winner, ()=>recompute(null,'sf'));
+}
+function renderFinalistas(){
+  if(!LAST.tables) return;
+  $('#finalistasList').innerHTML = SF.map((mt,i)=>{
+    const t=sfWinner(i);
+    return t? `<div class="flex items-center gap-2 bg-gold/15 border border-gold/40 rounded-lg px-2 py-1.5">
+      ${flagImg(t.f,'w-5 h-3.5')}<span class="text-xs text-white truncate">${t.name}</span></div>`
+    : `<div class="flex items-center gap-2 bg-white/5 border border-line rounded-lg px-2 py-1.5 text-slate-600 text-xs">${SFRES[i].pending?'En disputa':'Empate — penales'}</div>`;
+  }).join('');
+}
+
+/* ---------- Recalcular todo ---------- */
+function recompute(changedKey, onlyKO){
+  const tables = allStandings();
+  const thirds = bestThirds(tables);
+  const thirdsSet = new Set(thirds.slice(0,8).map(t=>t.g));
+  LAST = { tables, thirds };
+  if(!onlyKO){
+    renderGroups(tables, thirdsSet);
+    const sel = $('#groupSelect').value;
+    renderLiveTable(sel, tables, thirdsSet);
+  }
+  renderBracket(tables, thirds);
+  renderR16Bracket();
+  renderR8Bracket();
+  renderSFBracket();
+  renderCalendar();
+  if(panelTab==='r32'){ renderR32Editor(); renderQualified(); }
+  if(panelTab==='r16'){ renderR16Editor(); renderCuartos(); }
+  if(panelTab==='r8'){ renderR8Editor(); renderSemis(); }
+  if(panelTab==='sf'){ renderSFEditor(); renderFinalistas(); }
+  if(changedKey) toast(`Grupo ${changedKey}: tablas y fase final actualizadas`);
+  else if(onlyKO==='r32') toast('Dieciseisavos en adelante actualizados');
+  else if(onlyKO==='r16') toast('Octavos en adelante actualizados');
+  else if(onlyKO==='r8') toast('Cuartos y semifinales actualizados');
+  else if(onlyKO==='sf') toast('Semifinales actualizadas');
+
+  // Si el cambio lo hizo ESTE usuario (no vino del servidor), lo guardamos en la nube.
+  if(!applyingRemote) scheduleSave();
+}
+
+/* ---------- Pestañas del panel ---------- */
+let panelTab = 'groups';
+function setTab(tab){
+  panelTab = tab;
+  const on='bg-surface2 text-white', off='bg-white/[.03] text-slate-400';
+  $('#tabGroups').className = `panel-tab border border-line px-4 py-2 rounded-lg text-sm font-data ${tab==='groups'?on:off}`;
+  $('#tabR32').className    = `panel-tab border border-line px-4 py-2 rounded-lg text-sm font-data ${tab==='r32'?on:off}`;
+  $('#tabR16').className    = `panel-tab border border-line px-4 py-2 rounded-lg text-sm font-data ${tab==='r16'?on:off}`;
+  $('#tabR8').className     = `panel-tab border border-line px-4 py-2 rounded-lg text-sm font-data ${tab==='r8'?on:off}`;
+  $('#tabSF').className     = `panel-tab border border-line px-4 py-2 rounded-lg text-sm font-data ${tab==='sf'?on:off}`;
+  $('#viewGroups').classList.toggle('hidden', tab!=='groups');
+  $('#viewR32').classList.toggle('hidden', tab!=='r32');
+  $('#viewR16').classList.toggle('hidden', tab!=='r16');
+  $('#viewR8').classList.toggle('hidden', tab!=='r8');
+  $('#viewSF').classList.toggle('hidden', tab!=='sf');
+  if(tab==='r32'){ renderR32Editor(); renderQualified(); }
+  if(tab==='r16'){ renderR16Editor(); renderCuartos(); }
+  if(tab==='r8'){ renderR8Editor(); renderSemis(); }
+  if(tab==='sf'){ renderSFEditor(); renderFinalistas(); }
+}
+$('#tabGroups').addEventListener('click', ()=>setTab('groups'));
+$('#tabR32').addEventListener('click', ()=>setTab('r32'));
+$('#tabR16').addEventListener('click', ()=>setTab('r16'));
+$('#tabR8').addEventListener('click', ()=>setTab('r8'));
+$('#tabSF').addEventListener('click', ()=>setTab('sf'));
+
+/* ---------- Toast ---------- */
+let toastTimer;
+function toast(msg){
+  $('#toastMsg').textContent = msg;
+  const t = $('#toast');
+  t.style.transform='translate(-50%,0)'; t.style.opacity='1';
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>{ t.style.transform='translate(-50%,6rem)'; t.style.opacity='0'; },2200);
+}
+
+/* ---------- Botones ---------- */
+$('#groupSelect').addEventListener('change', e=>{
+  renderEditor(e.target.value);
+  recompute(null);
+});
+$('#btnReset').addEventListener('click', ()=>{
+  GROUPS = JSON.parse(JSON.stringify(SEED_GROUPS));
+  R32RES = JSON.parse(JSON.stringify(SEED_R32));
+  R16RES = JSON.parse(JSON.stringify(SEED_R16));
+  R8RES  = JSON.parse(JSON.stringify(SEED_R8));
+  SFRES  = JSON.parse(JSON.stringify(SEED_SF));
+  renderEditor($('#groupSelect').value); recompute(null);
+  toast('Resultados reales del Mundial 2026 restablecidos');
+});
+
+/* Simulación completa: grupos → dieciseisavos → octavos → cuartos → semifinales.
+   En eliminatorias no puede haber empate: si lo hay, se resuelven penales. */
+function simKnockout(res){
+  delete res.pending;                         // si estaba "en disputa", ahora se juega
+  res.hg = Math.floor(Math.random()*4);
+  res.ag = Math.floor(Math.random()*4);
+  if(res.hg === res.ag){
+    let p0 = 3 + Math.floor(Math.random()*3);   // 3..5
+    let p1 = Math.floor(Math.random()*5);       // 0..4
+    if(p0 === p1) p1 = p0 - 1 < 0 ? p0 + 1 : p0 - 1;
+    res.pen = [p0, p1];
+    if(Math.random() < 0.5) res.pen = [res.pen[1], res.pen[0]]; // que no siempre gane el local
+  } else {
+    delete res.pen;
+  }
+}
+$('#btnRandom').addEventListener('click', ()=>{
+  // 1) Fase de grupos
+  GKEYS.forEach(k=> GROUPS[k].matches.forEach(m=>{
+    m.hg = Math.floor(Math.random()*4);
+    m.ag = Math.floor(Math.random()*4);
+  }));
+  // 2) Dieciseisavos 3) Octavos 4) Cuartos 5) Semifinales
+  R32RES.forEach(simKnockout);
+  R16RES.forEach(simKnockout);
+  R8RES.forEach(simKnockout);
+  SFRES.forEach(simKnockout);
+
+  renderEditor($('#groupSelect').value);
+  recompute(null);
+  toast('Torneo simulado: grupos → dieciseisavos → octavos → cuartos → semifinales');
+});
+
+/* =========================================================
+   SINCRONIZACIÓN EN LA NUBE (MongoDB vía backend Express)
+   - GET  /api/state  → lee el estado compartido
+   - PUT  /api/state  → guarda el estado (marcadores de las 5 fases)
+   El backend sirve esta misma página, así que la API es del MISMO origen.
+   Si algún día separas frontend y backend, cambia API_BASE por la URL de Render.
+   ========================================================= */
+const API_BASE = '';                 // mismo origen (Render sirve la página + la API)
+const CLIENT_ID = Math.random().toString(36).slice(2) + Date.now().toString(36);
+let localRev = 0;                    // última revisión que conoce este cliente
+let applyingRemote = false;          // true mientras adoptamos un cambio de otro usuario
+let online = false;                  // ¿hay conexión con el backend?
+
+// Empaqueta SOLO lo editable (lo demás se recalcula solo)
+function packState(){
+  return {
+    groups: GROUPS,
+    r32: R32RES, r16: R16RES, r8: R8RES, sf: SFRES,
+    clientId: CLIENT_ID,
+  };
+}
+// Carga un estado recibido del servidor en las variables locales
+function loadState(doc){
+  if(doc.groups) GROUPS = doc.groups;
+  if(doc.r32) R32RES = doc.r32;
+  if(doc.r16) R16RES = doc.r16;
+  if(doc.r8)  R8RES  = doc.r8;
+  if(doc.sf)  SFRES  = doc.sf;
+  localRev = doc.rev || 0;
+}
+
+// Guardado con "debounce": agrupa cambios rápidos en una sola escritura
+let saveTimer = null;
+function scheduleSave(){
+  if(!online) return;              // sin backend, trabaja en modo local
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveNow, 400);
+}
+async function saveNow(){
+  try{
+    const r = await fetch(API_BASE + '/api/state', {
+      method:'PUT',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify(packState()),
+    });
+    const data = await r.json();
+    if(data && data.rev) localRev = data.rev;   // nuestra escritura ya es la más nueva
+    setSyncBadge(true);
+  }catch(e){ setSyncBadge(false, 'Error al guardar'); }
+}
+
+// Sondeo: cada 3 s pregunta si alguien más cambió algo
+async function poll(){
+  if(!online) return;
+  // No pisar lo que el usuario está escribiendo en este momento
+  const el = document.activeElement;
+  if(el && el.tagName === 'INPUT') return;
+  try{
+    const r = await fetch(API_BASE + '/api/state', {cache:'no-store'});
+    const doc = await r.json();
+    setSyncBadge(true);
+    if(doc && doc.rev && doc.rev > localRev && doc.clientId !== CLIENT_ID){
+      applyingRemote = true;
+      loadState(doc);
+      renderEditor($('#groupSelect').value);   // refresca el editor visible
+      recompute(null);
+      applyingRemote = false;
+      toast('Actualización recibida de otro dispositivo');
+    }
+  }catch(e){ setSyncBadge(false, 'Sin conexión'); }
+}
+
+// Indicador visual de conexión (reutiliza el botón "En vivo" del nav)
+function setSyncBadge(ok, msg){
+  const b = document.querySelector('#syncBadge');
+  if(!b) return;
+  b.innerHTML = ok
+    ? '<span class="live-dot"></span> En vivo · sincronizado'
+    : `<span class="w-2 h-2 rounded-full bg-slate-500 inline-block"></span> ${msg||'Local'}`;
+}
+
+/* ---------- Init ---------- */
+async function init(){
+  renderHomeStats();
+  renderStadiums();
+  renderSelecciones();
+  renderGroupSelect();
+  renderEditor(GKEYS[0]);
+
+  // Intenta conectar con el backend
+  try{
+    const r = await fetch(API_BASE + '/api/state', {cache:'no-store'});
+    if(!r.ok) throw new Error('sin backend');
+    const doc = await r.json();
+    online = true;
+    if(doc && doc.rev){
+      loadState(doc);                 // ya había datos compartidos → los adoptamos
+    }else{
+      await saveNow();                // primera vez → subimos el estado real como semilla
+    }
+    setSyncBadge(true);
+  }catch(e){
+    online = false;                   // modo local (la página funciona igual sin servidor)
+    setSyncBadge(false, 'Modo local');
+  }
+
+  recompute(null);
+  applyingRemote = false;             // por si acaso
+
+  // Arranca el sondeo solo si hay backend
+  if(online) setInterval(poll, 3000);
+}
+init();
+</script>
+</body>
+</html>
