@@ -4,7 +4,7 @@
   "description": "Sistema de gestión y simulación del Mundial FIFA 2026 con backend MongoDB",
   "main": "server.js",
   "scripts": {
-  "start": "node --env-file=.env server.js"
+  "start": "node server.js"
 },
   "engines": {
     "node": ">=18"
